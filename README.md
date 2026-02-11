@@ -160,7 +160,7 @@ cd [path-to-lab4-repo]/design_top
 source setup.sh
 ```
 
-Run hardware simulation on AWS F2 for the synthesized RTL:
+Finish the TODOs in `design_top/design/design_top.sv` to integrate the top module with the AXI FSM and then run the hardware simulation
 
 ```bash
 # Run RTL simulation
