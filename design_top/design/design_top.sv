@@ -274,9 +274,11 @@ module design_top
         for (int i = 0; i < LOOP_TOP_AXI_AW; i++) begin 
             if (wr_addr_q == (ADDR_TOP_AXI_AW_START + i*4)) begin
               if (i == LOOP_TOP_AXI_AW - 1) begin
+                if_axi_wr_aw_dat[49:32*(LOOP_TOP_AXI_AW-1)] <= wr_data_q[17:0];
                 if_axi_wr_b_rdy <= 1'b1;
                 axi_ready <= 1'b1;
               end
+              else
                 if_axi_wr_aw_dat[(i+1)*32-1 -: 32] <= wr_data_q;
             end
         end
