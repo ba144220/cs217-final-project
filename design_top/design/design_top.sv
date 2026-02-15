@@ -400,7 +400,9 @@ module design_top
               if (i == LOOP_TOP_AXI_R - 1) begin
                 top_r_valid_q <= 1'b0;
                 if_axi_rd_r_rdy <= 1'b1;
+                axil_rdata_m <= top_r_dat_q[141: 32*(LOOP_TOP_AXI_R-1)];
               end
+              else
               axil_rdata_m <= top_r_dat_q[(i+1)*32-1 -: 32];
             end
         end
