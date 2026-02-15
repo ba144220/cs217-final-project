@@ -275,7 +275,7 @@ module design_top
             if (wr_addr_q == (ADDR_TOP_AXI_AW_START + i*4)) begin
               if (i == LOOP_TOP_AXI_AW - 1) begin
                 if_axi_wr_b_rdy <= 1'b1;
-                axi_ready <= 1'b0;
+                axi_ready <= 1'b1;
               end
                 if_axi_wr_aw_dat[(i+1)*32-1 -: 32] <= wr_data_q;
             end
