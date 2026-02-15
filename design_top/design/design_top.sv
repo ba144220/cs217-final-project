@@ -68,6 +68,31 @@ module design_top
   // TODO #1:
   //    1. Instantiate the Top module (u_top) and connect its ports
   /////////////// YOUR CODE ENDS HERE ///////////////
+  Top u_top (
+    .clk(clk_main_a0),
+    .rst(rst_main_n),
+    .interrupt(interrupt),
+
+    .if_axi_rd_ar_vld(if_axi_rd_ar_vld),
+    .if_axi_rd_ar_rdy(if_axi_rd_ar_rdy),
+    .if_axi_rd_ar_dat(if_axi_rd_ar_dat),
+
+    .if_axi_rd_r_vld(if_axi_rd_r_vld),
+    .if_axi_rd_r_rdy(if_axi_rd_r_rdy),
+    .if_axi_rd_r_dat(if_axi_rd_r_dat),
+
+    .if_axi_wr_aw_vld(if_axi_wr_aw_vld),
+    .if_axi_wr_aw_rdy(if_axi_wr_aw_rdy),
+    .if_axi_wr_aw_dat(if_axi_wr_aw_dat),
+
+    .if_axi_wr_w_vld(if_axi_wr_w_vld),
+    .if_axi_wr_w_rdy(if_axi_wr_w_rdy),
+    .if_axi_wr_w_dat(if_axi_wr_w_dat),
+
+    .if_axi_wr_b_vld(if_axi_wr_b_vld),
+    .if_axi_wr_b_rdy(if_axi_wr_b_rdy),
+    .if_axi_wr_b_dat(if_axi_wr_b_dat)
+  );
 
   /////////////// YOUR CODE STARTS HERE ///////////////
 
@@ -246,6 +271,16 @@ module design_top
         //    3. If it's the last register, assert if_axi_wr_b_rdy and axi_ready, but don't make it valid.
         //    4. Making if_axi_wr_aw_vld valid is the responsibility of the AXI Write data loop.
         /////////////// YOUR CODE STARTS HERE ///////////////
+        for (int i = 0; i < LOOP_TOP_AXI_AW; i++) begin 
+            if (wr_addr_q == (ADDR_TOP_AXI_AW_START + i*4)) begin
+              if (i == LOOP_TOP_AXI_AW - 1) begin
+                if_axi_wr_b_rdy <= 1'b1;
+                axi_ready <= 1'b0;
+              end
+              else
+                if_axi_wr_aw_dat[(i+1)*32-1 -: 32] <= wr_data_q;
+            end
+        end
 
         /////////////// YOUR CODE ENDS HERE ///////////////
 
@@ -257,6 +292,18 @@ module design_top
         //    4. De-assert axi_ready to wait for the handshake to complete
         //    5. Assign the data to the corresponding register
         /////////////// YOUR CODE STARTS HERE ///////////////
+        for (int i = 0; i < LOOP_TOP_AXI_W; i++) begin 
+            if (wr_addr_q == (ADDR_TOP_AXI_W_START + i*4)) begin
+              if (i == LOOP_TOP_AXI_W - 1) begin
+                if_axi_wr_w_dat[144:32*i] <= wr_data_q;
+                if_axi_wr_w_vld <= 1'b1;
+                if_axi_wr_aw_vld <= 1'b1;
+                axi_ready <= 1'b0;
+              end
+              else
+                if_axi_wr_w_dat[(i+1)*32-1 -: 32] <= wr_data_q;
+            end
+        end
 
         /////////////// YOUR CODE ENDS HERE ///////////////
 
@@ -347,6 +394,15 @@ module design_top
         //    3. If it's the last register, de-assert top_r_valid_q and assert if_axi_rd_r_rdy
         //    4. Assign the corresponding data to axil_rdata_m
         /////////////// YOUR CODE STARTS HERE ///////////////
+        for (int i = 0; i < LOOP_TOP_AXI_R; i++) begin 
+            if (axil_araddr_m == (ADDR_TOP_AXI_R_START + i*4)) begin
+              if (i == LOOP_TOP_AXI_R - 1) begin
+                top_r_valid_q <= 1'b0;
+                if_axi_rd_r_rdy <= 1'b1;
+              end
+              axil_rdata_m <= top_r_dat_q[(i+1)*32-1 -: 32];
+            end
+        end
 
         /////////////// YOUR CODE ENDS HERE ///////////////
 
