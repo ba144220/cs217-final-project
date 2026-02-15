@@ -192,6 +192,25 @@ SC_MODULE(Top){
     // 4. Connect control signals for PE synchronization (pe_start, pe_done).
     // 5. Connect the done signal to gb_done for interrupt generation.
     /////////////// YOUR CODE STARTS HERE ///////////////
+    // 1
+    gb_inst.clk(clk);
+    gb_inst.rst(rst);
+
+    // 2
+    gb_inst.if_axi_rd.ar(axi_rd_c_ar[0]);
+    gb_inst.if_axi_rd.r(axi_rd_c_r[0]);
+    gb_inst.if_axi_wr.aw(axi_wr_c_aw[0]);
+    gb_inst.if_axi_wr.w(axi_wr_c_w[0]);
+    gb_inst.if_axi_wr.b(axi_wr_c_b[0]);
+
+    // 3
+    gb_inst.data_in(data_out);
+    gb_inst.data_out(gb_output);
+
+    // 4, 5
+    gb_inst.pe_start(all_pe_start);
+    gb_inst.pe_done(all_pe_done);
+    gb_inst.gb_done(gb_done);
 
     /////////////// YOUR CODE ENDS HERE ///////////////
 
@@ -204,6 +223,31 @@ SC_MODULE(Top){
     // 6. Connect control signals for synchronization (start, done).
     /////////////// YOUR CODE STARTS HERE ///////////////
 
+    // 1
+    for (int i = 0; i < spec::kNumPE; i++) {
+      // 2
+      pe_ptrs[i] = new PEPartition("pe_inst");
+
+      // 3
+      pe_ptrs[i]->clk(clk);
+      pe_ptrs[i]->rst(rst);
+
+      // 4
+      pe_ptrs[i]->if_axi_rd.ar(axi_rd_c_ar[i+1]);
+      pe_ptrs[i]->if_axi_rd.r(axi_rd_c_r[i+1]);
+      pe_ptrs[i]->if_axi_wr.aw(axi_wr_c_aw[i+1]);
+      pe_ptrs[i]->if_axi_wr.w(axi_wr_c_w[i+1]);
+      pe_ptrs[i]->if_axi_wr.b(axi_wr_c_b[i+1]);
+
+      // 5
+      pe_ptrs[i]->input_port(pe_inputs[i]);
+      pe_ptrs[i]->output_port(data_in[i]);
+
+      // 6 
+      pe_ptrs[i]->start(pe_start_array[i]);
+      pe_ptrs[i]->done(pe_done_array[i]);
+    }
+
     /////////////// YOUR CODE ENDS HERE ///////////////
     
     // TODO #3: Connect the AxiSplitter instance (axispliter_inst)
@@ -213,7 +257,29 @@ SC_MODULE(Top){
     // 4. Connect the address bound signals for routing configuration.
 
     /////////////// YOUR CODE STARTS HERE ///////////////
+    // path ->
+    // cat /cad/mentor/2024.2_1/Mgc_home/shared/pkgs/matchlib/cmod/include/axi/AxiSplitter.h
+    axispliter_inst.clk(clk);
+    axispliter_inst.reset_bar(rst);
 
+    //2
+    axispliter_inst.axi_rd_m(if_axi_rd);
+    axispliter_inst.axi_wr_m(if_axi_wr);
+
+    //3
+    for (int i = 0; i < numSubordinates; i++) {
+      axispliter_inst.axi_rd_s_ar[i](axi_rd_c_ar[i]);
+      axispliter_inst.axi_rd_s_r[i](axi_rd_c_r[i]);
+      axispliter_inst.axi_wr_s_aw[i](axi_wr_c_aw[i]);
+      axispliter_inst.axi_wr_s_w[i](axi_wr_c_w[i]);
+      axispliter_inst.axi_wr_s_b[i](axi_wr_c_b[i]);
+    }
+
+    //4
+    for (int i = 0; i < numSubordinates; i++) {
+      axispliter_inst.addrBound[i][0](addrBound[i][0]);
+      axispliter_inst.addrBound[i][1](addrBound[i][1]);
+    }
     /////////////// YOUR CODE ENDS HERE /////////////////
 
 
@@ -225,7 +291,43 @@ SC_MODULE(Top){
     // 5. Connect Interrupt (irq_inst) to generate an interrupt when GB is done.
 
     /////////////// YOUR CODE STARTS HERE ///////////////
+    // 1
+    pe_start_inst.clk(clk);
+    pe_start_inst.rst(rst);
+    pe_start_inst.all_pe_start(all_pe_start);
+    for (int i = 0; i < spec::kNumPE; i++) {
+      pe_start_inst.pe_start_array[i](pe_start_array[i]);
+    }
 
+    // 2
+    pe_done_inst.clk(clk);
+    pe_done_inst.rst(rst);
+    for (int i = 0; i < spec::kNumPE; i++) {
+      pe_done_inst.pe_done_array[i](pe_done_array[i]);
+    }
+    pe_done_inst.all_pe_done(all_pe_done);
+
+    // 3
+    gb_send_inst.clk(clk);
+    gb_send_inst.rst(rst);
+    gb_send_inst.gb_output(gb_output);
+    for (int i = 0; i < spec::kNumPE; i++) {
+      gb_send_inst.pe_inputs[i](pe_inputs[i]);
+    }
+
+    // 4
+    gb_recv_inst.clk(clk);
+    gb_recv_inst.rst(rst);
+    for (int i = 0; i < spec::kNumPE; i++) {
+      gb_recv_inst.data_in[i](data_in[i]);
+    }
+    gb_recv_inst.data_out[0](data_out);
+
+    // 5
+    irq_inst.clk(clk);
+    irq_inst.rst(rst);
+    irq_inst.interrupt(interrupt);
+    irq_inst.IRQ_trigger(gb_done);
     /////////////// YOUR CODE ENDS HERE ///////////////
   }
   

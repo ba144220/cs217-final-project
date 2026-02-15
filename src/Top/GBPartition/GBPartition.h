@@ -50,6 +50,52 @@ SC_MODULE(GBPartition) {
   //    - `gbmodule_inst` connects to the internal RVA channels and the other module ports.
 
   /////////////// YOUR CODE STARTS HERE ///////////////
+  
+  // GBPartition interface
+  typename axi::axi4<spec::Axi::axiCfg>::write::template subordinate<>  if_axi_wr;
+  typename axi::axi4<spec::Axi::axiCfg>::read::template subordinate<>   if_axi_rd;
+  Connections::In<spec::StreamType>   data_in;
+  Connections::Out<spec::StreamType>  data_out;
+  Connections::Out<bool>              pe_start;
+  Connections::In<bool>               pe_done;
+  Connections::Out<bool>               gb_done;
+
+
+  // rva channels
+  Connections::Combinational<spec::Axi::SubordinateToRVA::Write>     rva_in;
+  Connections::Combinational<spec::Axi::SubordinateToRVA::Read>      rva_out;
+
+  // blocks
+  GBModule gbmodule_inst;
+  spec::Axi::SubordinateToRVA rva_inst;
+
+  SC_HAS_PROCESS(GBPartition);
+  GBPartition(sc_module_name name)
+      : sc_module(name),
+        clk("clk"),
+        rst("rst"),
+        if_axi_wr("if_axi_wr"),
+        if_axi_rd("if_axi_rd"),
+        gbmodule_inst("gbmodule_inst"),
+        rva_inst("rva_inst")
+  {
+      rva_inst.if_axi_wr(if_axi_wr);
+      rva_inst.if_axi_rd(if_axi_rd);
+      rva_inst.clk(clk);
+      rva_inst.reset_bar(rst);
+      rva_inst.if_rv_rd(rva_out);
+      rva_inst.if_rv_wr(rva_in);
+       
+      gbmodule_inst.clk(clk);
+      gbmodule_inst.rst(rst);
+      gbmodule_inst.rva_in(rva_in);
+      gbmodule_inst.rva_out(rva_out);
+      gbmodule_inst.data_in(data_in);
+      gbmodule_inst.data_out(data_out);
+      gbmodule_inst.pe_start(pe_start);
+      gbmodule_inst.pe_done(pe_done);
+      gbmodule_inst.gb_done(gb_done);
+  }
 
   /////////////// YOUR CODE ENDS HERE ///////////////
 

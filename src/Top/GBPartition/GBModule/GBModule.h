@@ -228,7 +228,11 @@ public:
             //    - 0x1: GBControl (PE <-> GB communication)
             //    - 0x2: NMP
           /////////////// YOUR CODE STARTS HERE ///////////////
-
+          if (local_index == 0x1) {
+            gbcontrol_start.Push(1);
+          } else if (local_index == 0x2) {
+            nmp_start.Push(1);
+          }
           /////////////// YOUR CODE ENDS HERE ///////////////
 
         }

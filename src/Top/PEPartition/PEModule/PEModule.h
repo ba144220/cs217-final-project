@@ -158,6 +158,15 @@ class PERVA : public match::Module {
       // 3. Push the data to rva_out.
 
       /////////////// YOUR CODE STARTS HERE ///////////////
+      if (pe_rva_out.PopNB(rva_out_reg)) {
+        is_valid = 1;
+      } else if (act_rva_out.PopNB(rva_out_reg)) {
+        is_valid = 1;
+      }
+
+      if (is_valid) {
+        rva_out.Push(rva_out_reg);
+      }
 
       /////////////// YOUR CODE ENDS HERE ///////////////
 
