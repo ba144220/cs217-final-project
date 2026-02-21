@@ -299,6 +299,7 @@ module design_top
                 if_axi_wr_w_dat[144:32*(LOOP_TOP_AXI_W-1)] <= wr_data_q[16:0];
                 if_axi_wr_w_vld <= 1'b1;
                 if_axi_wr_aw_vld <= 1'b1;
+                if_axi_wr_b_rdy <= 1'b1;
                 axi_ready <= 1'b0;
               end
               else

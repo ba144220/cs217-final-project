@@ -6,6 +6,6 @@ Read value matches the expected = 0x10101010_10101010_10101010_10101010 at 0x335
 Read value matches the expected = 0xD4C04352_A0A882BF_584169B2_9EE3E635 at 0x34600000
 
 ---- Reading Interrupt Cycles Counter ----
-Interrupt cycles = 40
+Interrupt cycles = 20
 
 ---- TEST PASSED ----

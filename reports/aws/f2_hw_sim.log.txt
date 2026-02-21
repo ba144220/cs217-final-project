@@ -1743,7 +1743,7 @@ cd /home/ubuntu/CS217/labs/cs217-lab-4/design_top/verif/sim/xsim/design_top_base
   **** SW Build 5076996 on Wed May 22 18:36:09 MDT 2024
   **** IP Build 5075265 on Wed May 22 21:45:21 MDT 2024
   **** SharedData Build 5076995 on Wed May 22 18:29:18 MDT 2024
-  **** Start of session at: Sun Feb 15 07:46:09 2026
+  **** Start of session at: Sat Feb 21 02:52:11 2026
     ** Copyright 1986-2022 Xilinx, Inc. All Rights Reserved.
     ** Copyright 2022-2024 Advanced Micro Devices, Inc. All Rights Reserved.
 source xsim.dir/tb/xsim_script.tcl
@@ -2204,5 +2204,5 @@ Interrupt cycles =         20
 ---- TEST PASSED ----
 $finish called at time : 36470 ns : File "/home/ubuntu/CS217/labs/cs217-lab-4/design_top/verif/tests/design_top_base_test.sv" Line 183
 ## quit
-INFO: [Common 17-206] Exiting xsim at Sun Feb 15 07:46:15 2026...
+INFO: [Common 17-206] Exiting xsim at Sat Feb 21 02:52:22 2026...
 make[1]: Leaving directory '/home/ubuntu/CS217/labs/cs217-lab-4/design_top/verif/scripts'
