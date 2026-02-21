@@ -26,7 +26,7 @@
 #include "Spec.h"
 
 // Zero skipping 
-inline void ProductSum(const spec::VectorType in_1, const spec::VectorType in_2, spec::AccumScalarType& out) {
+inline void ProductSum(const spec::VectorType in_1, const spec::VectorType in_2, const spec::BitVectorType bitmask, spec::AccumScalarType& out) {
   spec::AccumScalarType out_tmp = 0; 
   
   #pragma hls_unroll yes
@@ -40,13 +40,67 @@ inline void ProductSum(const spec::VectorType in_1, const spec::VectorType in_2,
 
 inline void Datapath(spec::VectorType weight_in[spec::kNumVectorLanes], 
               spec::VectorType input_in,
+              spec::BitVectorType bitmask[spec::kNumVectorLanes],
               spec::AccumVectorType& accum_out)
 {
   spec::AccumVectorType accum_out_tmp; 
 
   #pragma hls_unroll yes 
   for (int i = 0; i < spec::kNumVectorLanes; i++) {
-    ProductSum(weight_in[i], input_in, accum_out_tmp[i]);
+    ProductSum(weight_in[i], input_in, bitmask[i], accum_out_tmp[i]);
+  }
+
+  // Use bitmask to determine which values get passed to each PE
+  // Assuming 2:4 sparsity, each PE row effectively holds 2 weight 
+  // vectors with half the width.
+  // Given this:
+  // - weight_in[i] contains the weights for both vector 2*i and 2*i+1
+  // - bitmask[i] contains the bitmask for both vector 2*i and 2*i+1
+  // - input_in needs to be masked and duplicated to create the correct
+  //   input vectors for vector 2*i and 2*i+1
+  
+  #pragma hls_unroll yes
+  for (int i = 0; i < spec::kNumVectorLanes; i++) {
+    spec::VectorType masked_input;
+    
+    // need some compactor logic, I'm not sure how we can avoid hardcoding this
+    // whilst still keeping it parallel
+    #pragma hls_unroll yes
+    for (int j = 0; j < spec::kVectorSize * 2 / 4; j++){
+      spec::4BitType 4bit_mask = bitmask[i].slc<4>(j*4);
+
+      spec::ScalarType left, right;
+
+      // WIP IGNORE
+      switch(4bit_mask) {
+        case 0b0011:
+          left = input_in[4*j];
+          right = input_in[4*j+1];
+          break;
+        case 0b0101:
+          left = input_in[2*j];
+          right = input_in[2*j+1];
+          break;
+        case 0b0110:
+          left = input_in[2*j];
+          right = input_in[2*j+1];
+          break;
+        case 0b1001:
+          left = input_in[2*j];
+          right = input_in[2*j+1];
+          break;
+        case 0b1010:
+          left = input_in[2*j];
+          right = input_in[2*j+1];
+          break;
+        case 0b1100:
+          left = input_in[2*j];
+          right = input_in[2*j+1];
+          break;
+      }
+
+    }
+    
   }
   
   accum_out = accum_out_tmp;

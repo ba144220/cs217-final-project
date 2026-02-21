@@ -41,6 +41,22 @@ namespace spec {
       typedef NVUINTW(kBankIndexSize) BankIndex;
       typedef NVUINTW(kLocalIndexSize) LocalIndex;
     }
+
+    // same configuration as weights other than datatype
+    namespace Bitmask {
+      typedef BitVectorType WordType;
+      const int kNumReadPorts = kNumVectorLanes;
+      const int kNumWritePorts = 1;
+      const int kNumBanks = kNumVectorLanes;
+      const int kEntriesPerBank = 4096;
+      const unsigned int kAddressWidth = nvhls::index_width<kNumBanks * kEntriesPerBank>::val;
+      const unsigned int kBankIndexSize = nvhls::index_width<kNumBanks>::val;
+      const unsigned int kLocalIndexSize = nvhls::index_width<kEntriesPerBank>::val;
+      typedef NVUINTW(kAddressWidth) Address;
+      typedef NVUINTW(kAddressWidth+1) AddressPlus1;
+      typedef NVUINTW(kBankIndexSize) BankIndex;
+      typedef NVUINTW(kLocalIndexSize) LocalIndex;
+    }
     
     namespace Bias {
       typedef VectorType WordType;

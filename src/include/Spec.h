@@ -41,6 +41,12 @@ namespace spec {
   
   const int kActNumFrac = 12;
 
+  typedef NVUINTW(1) BitType;
+  typedef NVUINTW(4) 4BitType;
+
+  // 2 ENFORCES 50% 2:4 SPARSITY HERE
+  typedef typename nvhls::nv_scvector<BitType, kVectorSize * 2> BitVectorType;
+
   typedef NVUINTW(kIntWordWidth) ScalarType;
   typedef typename nvhls::nv_scvector<ScalarType, kVectorSize> VectorType;
 
