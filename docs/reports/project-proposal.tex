@@ -1,0 +1,62 @@
+
+
+% \begin{abstract}
+%     As neural networks scale to billions of parameters, exploiting sparsity has become essential for efficient inference. This project proposes the design of a flexible FPGA-based accelerator for Sparse-Matrix Dense-Matrix Multiplication (SpMM) on the Amazon EC2 F2 instance. Unlike rigid accelerators optimized for a single format, our design will support Unstructured (CSR), Block, and N:M Structured sparsity patterns. By focusing on the efficient handling of irregular data access and index matching, we aim to demonstrate significant throughput improvements over dense baselines while maintaining the flexibility to adapt to varying pruning strategies.
+% \end{abstract}
+
+% \textbf{Why FPGAs?}
+% FPGAs offer a distinct advantage for sparse workloads through their ability to implement custom memory controllers and dedicated logic for index matching. This allows for the "skipping" of zero-valued computations without the thread-divergence penalties suffered by SIMD architectures. This project aims to validate this advantage by designing a SystemC-based accelerator that addresses the specific bottlenecks of sparse compute: memory bandwidth saturation and index decoding latency.
+
+
+
+\section{Introduction}
+Modern Transformer architectures are heavily bottlenecked by dense General Matrix Multiplication (GEMM) operations, which account for the vast majority of their computational and memory costs. Although pruning techniques can aggressively reduce parameter counts by as much as 90\% without compromising model accuracy \cite{lotteryhypothesisprune}, traditional GEMM and GEMV accelerators often fail to translate these theoretical FLOP reductions into tangible speedups. To bridge this gap, we propose a custom Sparse Matrix Multiply spMM block which can efficiently operate on diverse sparsity patterns.
+
+
+\section{Background}
+\subsection{Pruning}
+Research has shown that efficient pruning techniques can reduce model parameter significantly, without significant accuracy loss \cite{lotteryhypothesisprune}. These efforts focus primarily on weights \cite{lotteryhypothesisprune, moveprune}, making this a static optimization. Weights are fixed following training, meaning that the resulting sparse structures can be compressed and mapped to the fabric prior to any inference workload, without introducing significant runtime overheads.
+
+In contrast, activation pruning \cite{relustikesbackactiv, liu2023dejavucontextualsparsity} is instead dynamic, as it depends on the inputs themselves. Given that the activation values are unknown prior to inference, the pruning logic, whether it be thresholding or top-k selection, is forced onto the critical path of the execution pipelining, introducing additional latency.
+
+\subsection{Sparsity Patterns}
+Different pruning techniques lead to varying sparsity patterns, which offer a trade-off between different compression ratios and the efficiency of the hardware implementation. 
+
+\textbf{Unstructured} sparsity is typical of magnitude-based pruning, and can typically achieve high compression ratios with minimal or even no accuracy loss \cite{lotteryhypothesisprune}. Despite this, it incurs the highest control overhead, as the pruned indices are completely random, and the resulting memory access patterns tend to be highly irregular. 
+
+\textbf{Structured} Structured patterns are uncommon because pruning at the granularity of entire rows or columns is functionally equivalent to shrinking the embedding dimension or dropping tokens. This coarse-grained approach limits the maximum sparsity ratio that can be achieved before model performance degrades.
+
+Instead, \textbf{Semi-structured} techniques are more popular, such as \textbf{Block} sparsity, which prunes weights in contiguous blocks (e.g. $4\times4$), and \textbf{N:M} sparsity, where every contiguous group of $M$ parameters contains exactly $N$ non-zeros \cite{nvidia}. Of the latter two approaches, N:M structured sparsity is particularly hardware efficient, as it guarantees regular memory patterns across the reduction dimension. 
+
+\subsection{Sparse storage formats}
+Sparse storage formats are designed to minimize memory footprints by discarding the pruned elements. Different formats vary in terms of compression ratios, the complexity of the indexing logic, and the efficiency of the resulting memory access patterns. 
+
+\textbf{Compressed Sparse Row CSR} \cite{eisenstat1977yale} stores the elements row by row, representing the matrix with three 1D arrays, which store the values, their column indices, and their row offsets. The row-wise contiguous elements make this an obvious choice given our accelerator architecture and target workload, minimizing memory accesses. The inverse of this format, \textbf{Compressed Sparse Column CSC} \cite{eisenstat1977yale} is more optimal for certain workloads such as slicing, or sparse vector matrix multiply spVM, but is not applicable in this case.
+
+We note that the \textbf{2:4} sparse pattern can simplify the \textbf{CSR} format. By ensuring that all rows have the same number of elements,the row offset array is made redundant, significantly improving the overall footprint.
+
+\textbf{Bitmap} is an alternative sparse storage format which is more optimal for low sparsity. The matrix is represented by a bitmask, and a value array. The bitmask has the same shape as the original matrix, containing 1s wherever there are non zero values. the value array is one dimensional and contains all the non zero elements in row major order. This greatly reduces the memory overhead of low sparsity matrices as it removes the large index arrays.
+
+\section{Project process and plan}
+
+\textbf{We will target a single sparsity pattern and storage format for either weights \textbf{or} activations, effectively adding SpMV functionality to the base accelerator. }
+
+Research thus far has primarily focused on the weights of the Feed-Forward layers, but we are currently conducting our own experimentation to determine whether pruning activations can justify the additional overhead to the critical path. We are investigating multiple pruning techniques across the embedding dimension, including Top-K, approximate median, and thresholding. 
+
+Each of these techniques offers a trade-off between accuracy and hardware efficiency, the latter of which has important implications to the accelerator latency. Following this, we will experiment with fine-grained weight pruning, to determine whether higher sparsity ratios can justify the additional area and performance overheads to the memory fetch and control logic.
+
+If the experimentation does not yield promising results, we will target \textbf{2:4} weight sparsity, we already have an architecture that can implement this within the base PE, with minimal changes and area overheads, double the throughput, and zero latency penalty. 
+
+\textbf{We present our project plan below:}
+\begin{itemize}
+    \item \textbf{Week 1}: Run experiments to determine best sparsity target and approximate ratios.
+    \item \textbf{Week 2}: Define architecture and start HLS implementation.
+    \item \textbf{Week 3}: Finalize HLS implementation and verify with SystemC simulation
+    \item \textbf{Week 4}: Synthesize design and verify with RTL simulation.
+    \begin{itemize}
+        \item \textbf{Extension}: Implement on FPGA and verify resource usage.
+    \end{itemize}
+    \item \textbf{Week 5}: Analyze the implementation, finalize contributions and create poster.
+    \item \textbf{Week 6}: Write final report.
+\end{itemize}
+
