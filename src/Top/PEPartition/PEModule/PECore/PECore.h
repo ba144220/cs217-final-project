@@ -465,31 +465,32 @@ public:
   {
     if (state == MAC)
     {
-      spec::VectorType dp_in0[spec::kNumVectorLanes]; // weight lanes
-      spec::VectorType dp_in1; // input vector
-      spec::AccumVectorType dp_out; // Datapath output
-      
-#pragma hls_unroll yes
-        for (int i = 0; i < spec::kNumVectorLanes; i++)
-        {
-          dp_in0[i] = weight_port_read_out[i];
-          //cout << "PECore: " << name() << " MAC dp_in0[" << i << "] = " << dp_in0[i] << endl;
-        }
-      
-      dp_in1 = input_port_read_out[0];
-      //cout << "PECore: " << name() << " MAC dp_in1 = " << dp_in1 << endl;
-
-      Datapath(dp_in0, dp_in1, dp_out);
-
+      // Unpack sparse weight: elements 0..kSparseLen-1 = values; indices at bits 64..(64 + kSparseLen*kSparseIndexWidth - 1), width from M
+      spec::SparseVectorType dp_vals[spec::kNumVectorLanes];
+      spec::SparseIndexVectorType dp_idxs[spec::kNumVectorLanes];
 #pragma hls_unroll yes
       for (int i = 0; i < spec::kNumVectorLanes; i++)
       {
-        accum_vector[i] = dp_out[i];
-        //cout << "PECore: " << name() << " MAC accum_vector[" << i << "] = " << accum_vector[i] << endl;
+        spec::VectorType raw = weight_port_read_out[i];
+#pragma hls_unroll yes
+        for (int j = 0; j < spec::kSparseLen; j++)
+          dp_vals[i][j] = raw[j];
+        NVUINTW(spec::VectorType::width) raw_bits = 0;
+#pragma hls_unroll yes
+        for (int k = 0; k < spec::kVectorSize; k++)
+          raw_bits |= (NVUINTW(spec::VectorType::width))(raw[k]) << (k * spec::kIntWordWidth);
+#pragma hls_unroll yes
+        for (int j = 0; j < spec::kSparseLen; j++)
+          dp_idxs[i][j] = (raw_bits >> (64 + j * spec::kSparseIndexWidth)) & ((1 << spec::kSparseIndexWidth) - 1);
       }
+      spec::VectorType dp_in1 = input_port_read_out[0];
+      spec::AccumVectorType dp_out;
+      Datapath(dp_vals, dp_idxs, dp_in1, dp_out);
 
+#pragma hls_unroll yes
+      for (int i = 0; i < spec::kNumVectorLanes; i++)
+        accum_vector[i] = dp_out[i];
     }
-      
   }
 
   void RunScale()

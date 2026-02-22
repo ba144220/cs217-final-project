@@ -262,15 +262,30 @@ SC_MODULE(testbench)
     source.src_vec.push_back(rva_write_tmp);
 
     // ---------------------------
-    // 2) WRITE WEIGHT SRAM (region 0x5, addr 0x0010)
+    // 2) WRITE WEIGHT SRAM (region 0x5) — M:N sparse format per lane
+    // Packed: elements 0..kSparseLen-1 = vals; indices at bits 64..(64+kSparseLen*kSparseIndexWidth-1), bit width from M
     // ---------------------------
+    spec::SparseVectorType weight_vals[spec::kNumVectorLanes];
+    spec::SparseIndexVectorType weight_idxs[spec::kNumVectorLanes];
+    const unsigned idx_mask = (1u << spec::kSparseIndexWidth) - 1;
     for (int i = 0; i < spec::kNumVectorLanes; i++)
     {
+      for (int g = 0; g < spec::kNumSparseGroups; g++)
+        for (int k = 0; k < spec::kSparseN; k++)
+        {
+          weight_vals[i][g * spec::kSparseN + k] = nvhls::get_rand<spec::kIntWordWidth>();
+          weight_idxs[i][g * spec::kSparseN + k] = k % spec::kSparseM; // valid index in [0, M-1]
+        }
+      NVUINTW(spec::VectorType::width) packed = 0;
+      for (int j = 0; j < spec::kSparseLen; j++)
+        packed |= (NVUINTW(spec::VectorType::width))(weight_vals[i][j] & 0xFF) << (j * spec::kIntWordWidth);
+      for (int j = 0; j < spec::kSparseLen; j++)
+        packed |= (NVUINTW(spec::VectorType::width))(weight_idxs[i][j] & idx_mask) << (64 + j * spec::kSparseIndexWidth);
       rva_write_tmp.rw = 1;
-      rva_write_tmp.data = nvhls::get_rand<spec::VectorType::width>();
+      rva_write_tmp.data = packed;
       rva_write_tmp.addr = (0x5u << 20) | (static_cast<uint32_t>(i) << 4);
       source.src_vec.push_back(rva_write_tmp);
-      weight_written[i] = rva_write_tmp.data; // accumulate for expected readback
+      weight_written[i] = rva_write_tmp.data;
     }
 
     // ---------------------------
@@ -291,20 +306,24 @@ SC_MODULE(testbench)
     manager1_cfg_written = rva_write_tmp.data;
     source.src_vec.push_back(rva_write_tmp);
 
-    // Expected Act Vector
+    // Expected Act Vector (sparse dot then scale)
+    spec::VectorType input_vec;
+    for (int j = 0; j < spec::kVectorSize; j++)
+      input_vec[j] = (input_written >> (spec::kIntWordWidth * j)) & ((1 << spec::kIntWordWidth) - 1);
     spec::ActVectorType act_vector;
-    spec::AccumScalarType accum ;
     for (int i = 0; i < spec::kNumVectorLanes; i++)
     {
-      accum = 0;
-      for (int j = 0; j < spec::kVectorSize; j++)
+      spec::AccumScalarType accum = 0;
+      for (int j = 0; j < spec::kSparseLen; j++)
       {
-        spec::ScalarType weight = (weight_written[i] >> spec::kIntWordWidth*j) & ((1 << spec::kIntWordWidth) - 1);
-        spec::ScalarType input = (input_written >> spec::kIntWordWidth*j) & ((1 << spec::kIntWordWidth) - 1);
-        accum += weight * input;
-        //cout << "Weight = " << weight << " Input = " << input << " Partial sum = " << accum << std::endl;
+        int group = j / spec::kSparseN;
+        int act_idx = group * spec::kSparseM + (int)weight_idxs[i][j];
+        accum += (spec::AccumScalarType)weight_vals[i][j] * (spec::AccumScalarType)input_vec[act_idx];
       }
-      act_vector[i] = int(double(accum) /  12.25); // 12.25 is the scale factor
+      spec::AccumScalarType scaled = (accum * spec::kAccumScale) >> spec::kAccumShift;
+      if (scaled > spec::kActWordMax) act_vector[i] = spec::kActWordMax;
+      else if (scaled < spec::kActWordMin) act_vector[i] = spec::kActWordMin;
+      else act_vector[i] = (spec::ActScalarType)scaled;
     }
     dest.act_vector = act_vector;
 
