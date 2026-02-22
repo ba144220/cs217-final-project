@@ -106,17 +106,17 @@ public:
       true>
       input_mem;
 
-  // Weight scratchpad holds bitmasks for sparse weights
+  // Weight scratchpad holds indexs for sparse weights
   // has same configuration as weight buffer but uses single bit as datatype
   ArbitratedScratchpadDP<
-    spec::PE::Bitmask::kNumBanks,
-    spec::PE::Bitmask::kNumReadPorts,
-    spec::PE::Bitmask::kNumWritePorts,
-    spec::PE::Bitmask::kEntriesPerBank,
-    spec::PE::Bitmask::WordType,
+    spec::PE::Index::kNumBanks,
+    spec::PE::Index::kNumReadPorts,
+    spec::PE::Index::kNumWritePorts,
+    spec::PE::Index::kEntriesPerBank,
+    spec::PE::Index::WordType,
     false,
     true>
-    bitmask_mem;
+    index_mem;
 
   // Weight buffer signals
   // Read address for weight buffer
@@ -163,17 +163,17 @@ public:
   // Read data valid for input buffer
   bool input_port_read_out_valid[spec::PE::Input::kNumReadPorts];
 
-  // Bitmask Buffer signals 
-  spec::PE::Bitmask::Address bitmask_read_addrs[spec::PE::Bitmask::kNumReadPorts];
-  bool bitmask_read_req_valid[spec::PE::Bitmask::kNumReadPorts];
-  spec::PE::Bitmask::Address bitmask_write_addrs[spec::PE::Bitmask::kNumWritePorts];
-  bool bitmask_write_req_valid[spec::PE::Bitmask::kNumWritePorts];
-  spec::PE::Bitmask::WordType bitmask_write_data[spec::PE::Bitmask::kNumWritePorts];
-  bool bitmask_read_ack[spec::PE::Bitmask::kNumReadPorts];
-  bool bitmask_write_ack[spec::PE::Bitmask::kNumWritePorts];
-  bool bitmask_read_ready[spec::PE::Bitmask::kNumReadPorts];
-  spec::PE::Bitmask::WordType bitmask_port_read_out[spec::PE::Bitmask::kNumReadPorts];
-  bool bitmask_port_read_out_valid[spec::PE::Bitmask::kNumReadPorts];
+  // Index Buffer signals 
+  spec::PE::Index::Address index_read_addrs[spec::PE::Index::kNumReadPorts];
+  bool index_read_req_valid[spec::PE::Index::kNumReadPorts];
+  spec::PE::Index::Address index_write_addrs[spec::PE::Index::kNumWritePorts];
+  bool index_write_req_valid[spec::PE::Index::kNumWritePorts];
+  spec::PE::Index::WordType index_write_data[spec::PE::Index::kNumWritePorts];
+  bool index_read_ack[spec::PE::Index::kNumReadPorts];
+  bool index_write_ack[spec::PE::Index::kNumWritePorts];
+  bool index_read_ready[spec::PE::Index::kNumReadPorts];
+  spec::PE::Index::WordType index_port_read_out[spec::PE::Index::kNumReadPorts];
+  bool index_port_read_out_valid[spec::PE::Index::kNumReadPorts];
 
   // Constructor
   PECore(sc_module_name nm) :
@@ -258,18 +258,18 @@ public:
       input_write_data[i]      = 0;
     }
 
-    // Reset all bitmask ports
+    // Reset all index ports
 #pragma hls_unroll yes
-    for (unsigned i = 0; i < spec::PE::Bitmask::kNumReadPorts; i++) {
-      bitmask_read_addrs[i]     = 0;
-      bitmask_read_req_valid[i] = 0;
-      bitmask_read_ready[i]     = 0;
+    for (unsigned i = 0; i < spec::PE::Index::kNumReadPorts; i++) {
+      index_read_addrs[i]     = 0;
+      index_read_req_valid[i] = 0;
+      index_read_ready[i]     = 0;
     }
 #pragma hls_unroll yes
-    for (unsigned i = 0; i < spec::PE::Bitmask::kNumWritePorts; i++) {
-      bitmask_write_addrs[i]     = 0;
-      bitmask_write_req_valid[i] = 0;
-      bitmask_write_data[i]      = 0;
+    for (unsigned i = 0; i < spec::PE::Index::kNumWritePorts; i++) {
+      index_write_addrs[i]     = 0;
+      index_write_req_valid[i] = 0;
+      index_write_data[i]      = 0;
     }
   } // ResetBufferInputs
 
@@ -317,10 +317,10 @@ public:
       break;
     }
     case 0x7:
-    { // Bitmask Buffer
-      bitmask_write_addrs[0] = local_index;
-      bitmask_write_req_valid[0] = 1;
-      bitmask_write_data[0] = rva_in_reg.data;
+    { // Index Buffer
+      index_write_addrs[0] = local_index;
+      index_write_req_valid[0] = 1;
+      index_write_data[0] = rva_in_reg.data;
       break;
     }
     default:
@@ -384,10 +384,10 @@ public:
       break;
     }
     case 0x7:
-    { // Bitmask Buffer
-      bitmask_read_addrs[0] = local_index;
-      bitmask_read_req_valid[0] = 1;
-      bitmask_read_ready[0] = 1;
+    { // Index Buffer
+      index_read_addrs[0] = local_index;
+      index_read_req_valid[0] = 1;
+      index_read_ready[0] = 1;
       break;
     }
     default:
@@ -508,17 +508,17 @@ public:
         input_read_ready,
         input_port_read_out,
         input_port_read_out_valid);
-    bitmask_mem.run(
-        bitmask_read_addrs,
-        bitmask_read_req_valid,
-        bitmask_write_addrs,
-        bitmask_write_req_valid,
-        bitmask_write_data,
-        bitmask_read_ack,
-        bitmask_write_ack,
-        bitmask_read_ready,
-        bitmask_port_read_out,
-        bitmask_port_read_out_valid);
+    index_mem.run(
+        index_read_addrs,
+        index_read_req_valid,
+        index_write_addrs,
+        index_write_req_valid,
+        index_write_data,
+        index_read_ack,
+        index_write_ack,
+        index_read_ready,
+        index_port_read_out,
+        index_port_read_out_valid);
   }
 
   void RunMac()
@@ -527,7 +527,7 @@ public:
     {
       spec::VectorType dp_in0[spec::kNumVectorLanes]; // weight lanes
       spec::VectorType dp_in1; // input vector
-      spec::BitVectorType bitmask[spec::kNumVectorLanes]; // bitmask for sparse weights
+      spec::IndexVectorType index[spec::kNumVectorLanes]; // index for sparse weights
       spec::AccumVectorType dp_out; // Datapath output
       
 #pragma hls_unroll yes
@@ -539,14 +539,14 @@ public:
 #pragma hls_unroll yes
         for (int i = 0; i < spec::kNumVectorLanes; i++)
         {
-          bitmask[i] = bitmask_port_read_out[0].range((i+1)*spec::kVectorSize-1, i*spec::kVectorSize);
-          //cout << "PECore: " << name() << " MAC bitmask[" << i << "] = " << bitmask[i] << endl;
+          index[i] = index_port_read_out[0].range((i+1)*spec::kVectorSize-1, i*spec::kVectorSize);
+          //cout << "PECore: " << name() << " MAC index[" << i << "] = " << index[i] << endl;
         }
       
       dp_in1 = input_port_read_out[0];
       //cout << "PECore: " << name() << " MAC dp_in1 = " << dp_in1 << endl;
 
-      Datapath(dp_in0, dp_in1, bitmask, dp_out);
+      Datapath(dp_in0, dp_in1, index, dp_out);
 
 #pragma hls_unroll yes
       for (int i = 0; i < spec::kNumVectorLanes; i++)
@@ -607,9 +607,9 @@ public:
         rva_out_reg.data = input_port_read_out[0].to_rawbits();
       }
 
-      else if (bitmask_port_read_out_valid[0])
+      else if (index_port_read_out_valid[0])
       {
-        rva_out_reg.data = bitmask_port_read_out[0].to_rawbits();
+        rva_out_reg.data = index_port_read_out[0].to_rawbits();
       }
       rva_out.Push(rva_out_reg);
     }
