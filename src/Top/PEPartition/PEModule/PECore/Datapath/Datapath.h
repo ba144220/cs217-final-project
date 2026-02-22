@@ -25,32 +25,33 @@
 #include <nvhls_types.h>
 #include "Spec.h"
 
-// Zero skipping 
-inline void ProductSum(const spec::VectorType in_1, const spec::VectorType in_2, spec::AccumScalarType& out) {
-  spec::AccumScalarType out_tmp = 0; 
-  
+// M:N sparse: each lane has kSparseLen (value, group_index) pairs; we gather
+// activations by group and index, then multiply-accumulate. Unroll count is
+// kSparseLen = (kVectorSize/M)*N per lane (i.e. N/M of dense kVectorSize).
+inline void SparseProductSum(const spec::SparseVectorType& weight_vals,
+                             const spec::SparseIndexVectorType& weight_idxs,
+                             const spec::VectorType& input_in,
+                             spec::AccumScalarType& out) {
+  spec::AccumScalarType out_tmp = 0;
   #pragma hls_unroll yes
-  #pragma cluster addtree 
-  #pragma cluster_type both  
-  for (int j = 0; j < spec::kVectorSize; j++) {
-    out_tmp += in_1[j]*in_2[j];
+  for (int j = 0; j < spec::kSparseLen; j++) {
+    int group = j / spec::kSparseN;
+    int act_idx = group * spec::kSparseM + (int)weight_idxs[j];
+    out_tmp += weight_vals[j] * input_in[act_idx];
   }
   out = out_tmp;
 }
 
-inline void Datapath(spec::VectorType weight_in[spec::kNumVectorLanes], 
-              spec::VectorType input_in,
-              spec::AccumVectorType& accum_out)
-{
-  spec::AccumVectorType accum_out_tmp; 
-
-  #pragma hls_unroll yes 
+inline void Datapath(spec::SparseVectorType weight_vals[spec::kNumVectorLanes],
+                    spec::SparseIndexVectorType weight_idxs[spec::kNumVectorLanes],
+                    spec::VectorType input_in,
+                    spec::AccumVectorType& accum_out) {
+  spec::AccumVectorType accum_out_tmp;
+  #pragma hls_unroll yes
   for (int i = 0; i < spec::kNumVectorLanes; i++) {
-    ProductSum(weight_in[i], input_in, accum_out_tmp[i]);
+    SparseProductSum(weight_vals[i], weight_idxs[i], input_in, accum_out_tmp[i]);
   }
-  
   accum_out = accum_out_tmp;
 }
-
 
 #endif

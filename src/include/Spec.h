@@ -34,6 +34,13 @@ namespace spec {
   const int kVectorSize = 16;
   const int kNumVectorLanes = 16;
 
+  // M:N sparse weight pruning (e.g. 2:4 = 2 non-zeros per group of 4)
+  const int kSparseN = 2;
+  const int kSparseM = 4;
+  const int kNumSparseGroups = kVectorSize / kSparseM;  // must divide evenly
+  const int kSparseLen = kNumSparseGroups * kSparseN;   // (kVectorSize / M) * N
+  const int kSparseIndexWidth = nvhls::index_width<kSparseM>::val;  // ceil(log2(M))
+
   const int kAccumScale = 167;
   const int kAccumShift = 11;
 
@@ -43,6 +50,9 @@ namespace spec {
 
   typedef NVUINTW(kIntWordWidth) ScalarType;
   typedef typename nvhls::nv_scvector<ScalarType, kVectorSize> VectorType;
+  typedef NVUINTW(kSparseIndexWidth) SparseIndexType;
+  typedef typename nvhls::nv_scvector<ScalarType, kSparseLen> SparseVectorType;
+  typedef typename nvhls::nv_scvector<SparseIndexType, kSparseLen> SparseIndexVectorType;
 
   typedef NVUINTW(kIntWordWidth/2) HalfType;
   typedef typename nvhls::nv_scvector<HalfType, kVectorSize> HalfVectorType;
