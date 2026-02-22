@@ -40,11 +40,11 @@ namespace spec {
   const int kNumPE = 1;
   
   const int kActNumFrac = 12;
-
   
-  // 2 ENFORCES 50% 2:4 SPARSITY HERE
+  // ENFORCES 50% 2:4 SPARSITY HERE
+  const int factor = 2;
   typedef NVUINTW(2) 2BitType;
-  typedef typename nvhls::nv_scvector<2BitType, kVectorSize> BitVectorType;
+  typedef typename nvhls::nv_scvector<2BitType, kVectorSize> IndexVectorType;
 
   typedef NVUINTW(kIntWordWidth) ScalarType;
   typedef typename nvhls::nv_scvector<ScalarType, kVectorSize> VectorType;

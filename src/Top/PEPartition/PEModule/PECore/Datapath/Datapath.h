@@ -35,7 +35,7 @@ inline void ProductSum(const spec::VectorType in_1, const spec::VectorType in_2,
     #pragma cluster addtree 
     #pragma cluster_type both  
     for (int j = 0; j < spec::kVectorSize/spec::factor; j++) {
-      out_tmp[i] += in_1[j]*in_2[j];
+      out_tmp[i] += in_1[i * spec::kVectorSize/spec::factor + j] * in_2[i * spec::kVectorSize/spec::factor + j];
     }
   }
 
@@ -77,15 +77,19 @@ inline void Datapath(spec::VectorType weight_in[spec::kNumVectorLanes],
   for (int i = 0; i < spec::kNumVectorLanes; i++) {
     spec::VectorType masked_input;
     
-    #pragma hls_unroll yes
-    for (int j = 0; j < 2; j ++) { // odd and even vector
+    if (is_sparse){
       #pragma hls_unroll yes
-      for (int k = 0; k < spec::VectorSize/4; k ++) { // 4 value group
+      for (int j = 0; j < 2; j ++) { // odd and even vector
         #pragma hls_unroll yes
-        for (int l = 0; l < 2; l++) { // 2 of 4
-          masked_input[j * spec::VectorSize/2 + k * 2 + l] = input_in[indeces[i][j * spec::VectorSize/2 + k * 2 + l] + k * 4];
+        for (int k = 0; k < spec::VectorSize/4; k ++) { // 4 value group
+          #pragma hls_unroll yes
+          for (int l = 0; l < 2; l++) { // 2 of 4
+            masked_input[j * spec::VectorSize/2 + k * 2 + l] = input_in[indeces[i][j * spec::VectorSize/2 + k * 2 + l] + k * 4];
+          }
         }
       }
+    } else {
+      masked_input = input_in;
     }
 
     ProductSum(weight_in[i], masked_input, accum_out_tmp[i], is_sparse);
