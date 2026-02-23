@@ -25,7 +25,7 @@
 #include <nvhls_types.h>
 #include "Spec.h"
 
-inline void ProductSum(const spec::VectorType in_1, const spec::VectorType in_2, spec::AccumScalarType& out, bool is_sparse = true) {
+inline void ProductSum(const spec::VectorType in_1, const spec::VectorType in_2, spec::AccumScalarType out[spec::factor], bool is_sparse = true) {
   spec::AccumScalarType out_tmp[spec::factor] = {0}; 
   
   // Calculate spec::factor independent summs in parallel
@@ -48,6 +48,12 @@ inline void ProductSum(const spec::VectorType in_1, const spec::VectorType in_2,
       out_tmp[0] += out_tmp[i];
     }
     out[0] = out_tmp[0];
+
+    // this might or might not be necessary
+    #pragma hls_unroll yes
+    for (int i = 1; i < spec::factor; i++) {
+      out[i] = 0;
+    }
   } else {
     #pragma hls_unroll yes
     for (int i = 0; i < spec::factor; i++) {
@@ -59,11 +65,9 @@ inline void ProductSum(const spec::VectorType in_1, const spec::VectorType in_2,
 inline void Datapath(spec::VectorType weight_in[spec::kNumVectorLanes], 
               spec::VectorType input_in,
               spec::IndexVectorType indeces[spec::kNumVectorLanes],
-              spec::AccumVectorType& accum_out
+              spec::AccumVectorType accum_out[spec::factor],
               bool is_sparse)
 {
-  spec::AccumVectorType accum_out_tmp; 
-
   // Use bitmask to determine which values get passed to each PE
   // Assuming 2:4 sparsity, each PE row effectively holds 2 weight 
   // vectors with half the width.
@@ -81,10 +85,10 @@ inline void Datapath(spec::VectorType weight_in[spec::kNumVectorLanes],
       #pragma hls_unroll yes
       for (int j = 0; j < 2; j ++) { // odd and even vector
         #pragma hls_unroll yes
-        for (int k = 0; k < spec::VectorSize/4; k ++) { // 4 value group
+        for (int k = 0; k < spec::kVectorSize/4; k ++) { // 4 value group
           #pragma hls_unroll yes
           for (int l = 0; l < 2; l++) { // 2 of 4
-            masked_input[j * spec::VectorSize/2 + k * 2 + l] = input_in[indeces[i][j * spec::VectorSize/2 + k * 2 + l] + k * 4];
+            masked_input[j * spec::kVectorSize/2 + k * 2 + l] = input_in[indeces[i][j * spec::kVectorSize/2 + k * 2 + l] + k * 4];
           }
         }
       }
@@ -92,10 +96,14 @@ inline void Datapath(spec::VectorType weight_in[spec::kNumVectorLanes],
       masked_input = input_in;
     }
 
-    ProductSum(weight_in[i], masked_input, accum_out_tmp[i], is_sparse);
-  }
-  
-  accum_out = accum_out_tmp;
+    spec::AccumScalarType accum_out_tmp[spec::factor];
+    ProductSum(weight_in[i], masked_input, accum_out_tmp, is_sparse);
+
+    #pragma hls_unroll yes
+    for (int f = 0; f < spec::factor; f++) {
+      accum_out[f][i] = accum_out_tmp[f];
+    }
+  }  
 }
 
 

@@ -43,8 +43,8 @@ namespace spec {
     }
 
     // same configuration as weights other than datatype
-    namespace Bitmask {
-      typedef BitVectorType WordType;
+    namespace Index {
+      typedef IndexVectorType WordType;
       const int kNumReadPorts = kNumVectorLanes;
       const int kNumWritePorts = 1;
       const int kNumBanks = kNumVectorLanes;

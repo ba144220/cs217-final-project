@@ -69,8 +69,8 @@ public:
   FSM state;
 
   // accumulator regs
-  spec::AccumVectorType accum_vector;
-  spec::ActVectorType act_port_reg;
+  spec::AccumVectorType accum_vector [spec::factor];
+  spec::ActVectorType act_port_reg [spec::factor];
 
   // Indicate the Computation part is activated
   bool is_start;
@@ -219,8 +219,14 @@ public:
 
   // Reset accumulator registers
   void ResetAccum() {
-    accum_vector = 0;
-    act_port_reg = 0;
+    #pragma hls_unroll yes
+    for (int i = 0; i < spec::factor; i++) {
+      accum_vector[i] = 0;
+    }
+    #pragma hls_unroll yes
+    for (int i = 0; i < spec::factor; i++) {
+      act_port_reg[i] = 0;
+    }
   } // ResetAccum
 
   // Reset SRAM buffer interface signals
@@ -320,7 +326,9 @@ public:
     { // Index Buffer
       index_write_addrs[0] = local_index;
       index_write_req_valid[0] = 1;
-      index_write_data[0] = rva_in_reg.data;
+
+      // rva_in is wider than the memory so need to slice
+      index_write_data[0] = rva_in_reg.data.slc<spec::PE::Index::WordType::width>(0);
       break;
     }
     default:
@@ -396,7 +404,6 @@ public:
     }
     }
   }
-
 
   void Initialize()
   {
@@ -528,7 +535,7 @@ public:
       spec::VectorType dp_in0[spec::kNumVectorLanes]; // weight lanes
       spec::VectorType dp_in1; // input vector
       spec::IndexVectorType index[spec::kNumVectorLanes]; // index for sparse weights
-      spec::AccumVectorType dp_out; // Datapath output
+      spec::AccumVectorType dp_out[spec::factor]; // Datapath output 
       
 #pragma hls_unroll yes
         for (int i = 0; i < spec::kNumVectorLanes; i++)
@@ -539,17 +546,19 @@ public:
 #pragma hls_unroll yes
         for (int i = 0; i < spec::kNumVectorLanes; i++)
         {
-          index[i] = index_port_read_out[0].range((i+1)*spec::kVectorSize-1, i*spec::kVectorSize);
+          index[i] = index_port_read_out[i];
           //cout << "PECore: " << name() << " MAC index[" << i << "] = " << index[i] << endl;
         }
       
       dp_in1 = input_port_read_out[0];
       //cout << "PECore: " << name() << " MAC dp_in1 = " << dp_in1 << endl;
 
-      Datapath(dp_in0, dp_in1, index, dp_out);
+      // TODO: make special opcode for sparse mac
+      bool is_sparse = false;
+      Datapath(dp_in0, dp_in1, index, dp_out, is_sparse);
 
 #pragma hls_unroll yes
-      for (int i = 0; i < spec::kNumVectorLanes; i++)
+      for (int i = 0; i < spec::factor; i++)
       {
         accum_vector[i] = dp_out[i];
         //cout << "PECore: " << name() << " MAC accum_vector[" << i << "] = " << accum_vector[i] << endl;
@@ -566,21 +575,22 @@ public:
 
       NVUINT8 scale = spec::kAccumScale;
       NVUINT8 right_shift = spec::kAccumShift;
-      spec::AccumVectorType accum_vector_out;
 #pragma hls_unroll yes
-      for (int i = 0; i < spec::kNumVectorLanes; i++)
-      {
-        accum_vector_out[i] = (accum_vector[i] * scale) >> right_shift;
+      for (int f = 0; f < spec::factor; f++) {
+#pragma hls_unroll yes
+        for (int i = 0; i < spec::kNumVectorLanes; i++)
+        {
+          spec::AccumScalarType scaled = (accum_vector[f][i] * scale) >> right_shift;
 
-        // Do overflow checking and cutting
-        if (accum_vector_out[i] > spec::kActWordMax)
-          accum_vector_out[i] = spec::kActWordMax;
-        else if (accum_vector_out[i] < spec::kActWordMin)
-          accum_vector_out[i] = spec::kActWordMin;
-        
-        act_port_reg[i] = accum_vector_out[i];
-      }
-
+          // Do overflow checking and cutting
+          if (scaled > spec::kActWordMax)
+            scaled = spec::kActWordMax;
+          else if (scaled < spec::kActWordMin)
+            scaled = spec::kActWordMin;
+          
+          act_port_reg[f][i] = scaled;
+        }
+    }
     }
   }
 
@@ -588,7 +598,8 @@ public:
   {
     if (state == OUT)
     {
-      act_port.Push(act_port_reg);
+      // TODO: need to add multi cycle logic to push act_port reg.
+      act_port.Push(act_port_reg[0]);
     }
   }
 

@@ -43,8 +43,8 @@ namespace spec {
   
   // ENFORCES 50% 2:4 SPARSITY HERE
   const int factor = 2;
-  typedef NVUINTW(2) 2BitType;
-  typedef typename nvhls::nv_scvector<2BitType, kVectorSize> IndexVectorType;
+  typedef NVUINTW(2) twoBitType;
+  typedef typename nvhls::nv_scvector<twoBitType, kVectorSize> IndexVectorType;
 
   typedef NVUINTW(kIntWordWidth) ScalarType;
   typedef typename nvhls::nv_scvector<ScalarType, kVectorSize> VectorType;
