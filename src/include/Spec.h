@@ -30,7 +30,11 @@
 
 namespace spec {
 
-  // Sparse Pruning Static Parameters
+  const int kIntWordWidth = 8; 
+  const int kVectorSize = 16;
+  const int kNumVectorLanes = 16;
+
+  // Sparse Pruning Parameters
   const int kSparseN = 2; // N:M sparse pruning
   const int kSparseM = 4;
 
@@ -40,10 +44,6 @@ namespace spec {
   const int kSparseLen = kNumSparseGroups * kSparseN;   // (kVectorSize / M) * N
   const int kSparseIndexWidth = nvhls::index_width<kSparseM>::val; // ceil(log2(kSparseM))
   const bool kUseSparsePruning = kSparseFactor > 1;
-
-  const int kIntWordWidth = 8; 
-  const int kVectorSize = 16;
-  const int kNumVectorLanes = 16;
 
   const int kAccumScale = 167;
   const int kAccumShift = 11;
