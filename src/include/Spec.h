@@ -29,7 +29,17 @@
 #include <connections/marshaller.h>
 
 namespace spec {
- 
+
+  // Sparse Pruning Static Parameters
+  const int kSparseN = 2; // N:M sparse pruning
+  const int kSparseM = 4;
+
+  // Sparse Pruning Derived Parameters
+  const int kSparseFactor = kSparseM / kSparseN;
+  const int kNumSparseGroups = kVectorSize / kSparseM;  // must divide evenly
+  const int kSparseLen = kNumSparseGroups * kSparseN;   // (kVectorSize / M) * N
+  const int kSparseIndexWidth = nvhls::index_width<kSparseM>::val; // ceil(log2(kSparseM))
+
   const int kIntWordWidth = 8; 
   const int kVectorSize = 16;
   const int kNumVectorLanes = 16;
@@ -43,6 +53,11 @@ namespace spec {
 
   typedef NVUINTW(kIntWordWidth) ScalarType;
   typedef typename nvhls::nv_scvector<ScalarType, kVectorSize> VectorType;
+
+  // Sparse Pruning Types
+  typedef NVUINTW(kSparseIndexWidth) SparseIndexType;
+  typedef typename nvhls::nv_scvector<ScalarType, kSparseLen> SparseVectorType;
+  typedef typename nvhls::nv_scvector<SparseIndexType, kSparseLen> SparseIndexVectorType;
 
   typedef NVUINTW(kIntWordWidth/2) HalfType;
   typedef typename nvhls::nv_scvector<HalfType, kVectorSize> HalfVectorType;
