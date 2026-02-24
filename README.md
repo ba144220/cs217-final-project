@@ -32,3 +32,15 @@ The datapath should select the indices in the activation column that are not pru
 The result should be: 
 0.8 * 1.0 + 0.1 * 1.0 + 0.3 * 0.5 + 0.7 * 0.6 = 1.47
 
+## Implementation
+
+We will keep the same number of MAC units:
+```c
+const int kNumMACUnits = 16;
+const int kSparseN = 2; // 2:4 sparse pruning
+const int kSparseM = 4;
+const int kSparseFactor = kSparseM / kSparseN; // 2 in this case
+const int kVectorSize = 16;
+```
+
+In this case, `ProductSum` will process two consecutive columns at a time becuase one column only has 8 valid (non-pruned) elements.
