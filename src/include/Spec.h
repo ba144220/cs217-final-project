@@ -39,6 +39,7 @@ namespace spec {
   const int kNumSparseGroups = kVectorSize / kSparseM;  // must divide evenly
   const int kSparseLen = kNumSparseGroups * kSparseN;   // (kVectorSize / M) * N
   const int kSparseIndexWidth = nvhls::index_width<kSparseM>::val; // ceil(log2(kSparseM))
+  const bool kUseSparsePruning = kSparseFactor > 1;
 
   const int kIntWordWidth = 8; 
   const int kVectorSize = 16;
