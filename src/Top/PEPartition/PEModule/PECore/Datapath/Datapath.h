@@ -26,11 +26,12 @@
 #include "Spec.h"
 
 inline void ProductSum(const spec::VectorType in_1, const spec::VectorType in_2, spec::AccumScalarType out[spec::factor], bool is_sparse = true) {
-  spec::AccumScalarType out_tmp[spec::factor] = {0}; 
+  spec::AccumScalarType out_tmp[spec::factor]; 
   
   // Calculate spec::factor independent summs in parallel
   #pragma hls_unroll yes
   for (int i = 0; i < spec::factor; i++) {
+    out_tmp[i] = 0;
     #pragma hls_unroll yes
     #pragma cluster addtree 
     #pragma cluster_type both  

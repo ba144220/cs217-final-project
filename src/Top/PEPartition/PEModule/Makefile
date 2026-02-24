@@ -14,14 +14,14 @@
 
 LOGFILE = build.log
 CFLAGS = -DHLS_ALGORITHMICC
-DEBUG_FLAG = -DDEBUG_LEVEL=5
+DEBUG_FLAG = -DDEBUG_LEVEL=4
 HLS_SCRIPTS ?= $(REPO_TOP)/scripts/hls/
 
 include $(HLS_SCRIPTS)/Makefile_src
 
 .PHONY: all run
 
-all: clean sim_test run
+all: clean sim_test_debug run
 
 run:
 	./sim_test

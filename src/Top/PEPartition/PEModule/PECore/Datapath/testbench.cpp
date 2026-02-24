@@ -52,7 +52,7 @@ CCS_MAIN (int argc, char *argv[]) {
   }
 
   // Run DUT
-  CCS_DESIGN(Datapath)(dp_weight, dp_input, dp_output);
+  CCS_DESIGN(Datapath)(dp_weight, dp_input, dp_output, false);
 
   // Compare outputs
   int total_tests = spec::kNumVectorLanes;
