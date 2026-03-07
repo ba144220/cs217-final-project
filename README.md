@@ -572,7 +572,7 @@ The AXI command sequence in `src/Top/axi_commands_test.csv` must be updated to:
 |-------|--------|------|--------|--------|
 | 1 | `Spec.h` | Modify | Small | **Done** (sparse constants added) |
 | 2 | `PECoreSpec.h` | Modify | Small | **Done** (sparse_n field in PEConfig, AXI bits 48-51) |
-| 3 | `Pruner` | **New** | Medium | Pending |
+| 3 | `Pruner` | **New** | Medium | **Done** (CAS selection network, M=4 and M=8) |
 | 4a | `Datapath` | Modify | Medium | **Done** (slot-level MAC with index muxing) |
 | 4b | `PECore` | Modify | **Large** | **Done** (per-slot accumulators, index register file, multi-output FSM) |
 | 5 | `GBControl` + `GBSpec.h` | Modify | Medium | Pending |
@@ -588,4 +588,11 @@ The AXI command sequence in `src/Top/axi_commands_test.csv` must be updated to:
 - **Parameterization**: All code uses `spec::kSparseM`, `spec::kSparseIndexWidth`, `spec::kNumSparseGroups` — changing `kSparseM` to 8 in Spec.h would upgrade to M=8 support.
 - **Testbench**: Verified with 2:4 sparsity (N=2, S=2). Exact bit-level match on all 32 output lanes across 2 output vectors, plus 20 AXI read/write round-trip checks.
 
-Phases 3 and 5-8 remain. Phase 5 depends on the Pruner. Phase 8 is the full integration test.
+### Pruner implementation notes (Phase 3)
+
+- **CAS primitive**: `CAS(val_a, idx_a, val_b, idx_b)` — compare-and-swap that places the larger-valued element at position a, swapping both value and index together.
+- **PruneGroup**: Applies the full CAS selection network to one M-group. For M=4: 3 stages (5 CAS ops). For M=8: 7 stages (21 CAS ops). Elements end up sorted descending; the first N positions hold the top-N.
+- **Pruner**: Top-level function that prunes S=M/N dense vectors and interleaves results. For each vector, each M-group is independently pruned via PruneGroup. Interleaving assigns slot `s` to vector `s/N`, element `s%N` within each group — matching the Datapath's expected layout.
+- **Testbench**: Two-part verification: (1) Standalone property checks (value/index correctness, top-N optimality, index uniqueness) across all sparsity modes, (2) Round-trip Pruner→Datapath test comparing combined slot sums against zero-padded dense matmul reference. M=4: 224/224 passed. M=8: 480/480 passed.
+
+Phases 5-8 remain. Phase 5 (GBControl) is now unblocked by the Pruner. Phase 8 is the full integration test.
