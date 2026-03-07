@@ -36,7 +36,12 @@ inline void ProductSum(const spec::VectorType in_1, const spec::VectorType in_2,
     #pragma cluster addtree 
     #pragma cluster_type both  
     for (int j = 0; j < spec::kVectorSize/spec::factor; j++) {
+
+      
       out_tmp[i] += in_1[i * spec::kVectorSize/spec::factor + j] * in_2[i * spec::kVectorSize/spec::factor + j];
+
+      // DEBUG
+      CDCOUT(sc_time_stamp() <<  " [PE-CALC] OUT["<< i<< "]: "  << hex << in_1[i * spec::kVectorSize/spec::factor + j] << "*" << hex << in_2[i * spec::kVectorSize/spec::factor + j] <<" = " << hex << out_tmp[i] << dec << endl, 0);
     }
   }
 
@@ -59,8 +64,9 @@ inline void ProductSum(const spec::VectorType in_1, const spec::VectorType in_2,
     #pragma hls_unroll yes
     for (int i = 0; i < spec::factor; i++) {
       out[i] = out_tmp[i];
+      CDCOUT(sc_time_stamp() << "[PE-CALC] SUM[" << i <<"] :" << hex << out[i] << endl, 0);
     }
-  }
+  } 
 }
 
 inline void Datapath(spec::VectorType weight_in[spec::kNumVectorLanes], 
