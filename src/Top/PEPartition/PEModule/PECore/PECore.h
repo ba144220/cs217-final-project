@@ -429,9 +429,11 @@ public:
       if (input_port.PopNB(input_port_reg))
       {
         NVUINT4 m_index = input_port_reg.index;
-        input_write_addrs[0] = pe_manager[m_index].GetInputAddr(input_port_reg.logical_addr);
+        spec::PE::Input::Address addr = pe_manager[m_index].GetInputAddr(input_port_reg.logical_addr);
+        input_write_addrs[0] = addr;
         input_write_req_valid[0] = 1;
         input_write_data[0] = input_port_reg.data;
+        sparse_index_mem[addr] = input_port_reg.sparse_indices;
       }
       break;
     }

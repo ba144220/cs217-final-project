@@ -575,10 +575,18 @@ The AXI command sequence in `src/Top/axi_commands_test.csv` must be updated to:
 | 3 | `Pruner` | **New** | Medium | **Done** (CAS selection network, M=4 and M=8) |
 | 4a | `Datapath` | Modify | Medium | **Done** (slot-level MAC with index muxing) |
 | 4b | `PECore` | Modify | **Large** | **Done** (per-slot accumulators, index register file, multi-output FSM) |
-| 5 | `GBControl` + `GBSpec.h` | Modify | Medium | Pending |
+| 5 | `GBControl` + `GBSpec.h` | Modify | Medium | **Done** (sparse-aware SEND FSM, Pruner integration, StreamType widened) |
 | 6 | `DataBus` | Modify | Small | Pending |
 | 7 | `ActUnit` / `PEModule` | Modify | Small | Pending |
 | 8 | `Top` testbench + AXI commands | Modify | Medium | Pending |
+
+### GBControl implementation notes (Phase 5)
+
+- **StreamType widened**: Added `SparseIndexArrayType sparse_indices` (32 bits for M=4) to `StreamType` in Spec.h. Width 138→170 bits. All downstream modules (DataBus, GBModule, PEModule) adapt automatically via template parameterization.
+- **GBControlConfig**: Added `sparse_n` field (bits 96-99) with `GetSparseS()` helper returning S=M/N. Default `kSparseM` (dense).
+- **SEND FSM**: Reads S=M/N dense vectors from GBCore per pruned output. Uses `sparse_read_counter` (0..S-1) to loop SEND→SEND2 within each group. After all S vectors are buffered, invokes the Pruner inline, packs values+indices into `StreamType`, and sends. In dense mode (S=1), bypasses the Pruner and sends raw data with identity indices.
+- **PECore IDLE**: Now extracts `sparse_indices` from incoming `StreamType` and writes to `sparse_index_mem` alongside the input data. AXI region 0x7 still supported for standalone testing.
+- **Testbench**: Two-phase test: (1) Dense mode (N=4, S=1) — verifies passthrough with identity indices, (2) Sparse 2:4 (N=2, S=2) — verifies pruned+interleaved values and indices match software Pruner reference. 24/24 checks passed.
 
 ### PECore implementation notes (Phase 4b)
 
@@ -595,4 +603,4 @@ The AXI command sequence in `src/Top/axi_commands_test.csv` must be updated to:
 - **Pruner**: Top-level function that prunes S=M/N dense vectors and interleaves results. For each vector, each M-group is independently pruned via PruneGroup. Interleaving assigns slot `s` to vector `s/N`, element `s%N` within each group — matching the Datapath's expected layout.
 - **Testbench**: Two-part verification: (1) Standalone property checks (value/index correctness, top-N optimality, index uniqueness) across all sparsity modes, (2) Round-trip Pruner→Datapath test comparing combined slot sums against zero-padded dense matmul reference. M=4: 224/224 passed. M=8: 480/480 passed.
 
-Phases 5-8 remain. Phase 5 (GBControl) is now unblocked by the Pruner. Phase 8 is the full integration test.
+Phases 6-8 remain. Phase 6 (DataBus) requires no logic changes — only width adaptation already handled by the StreamType widening. Phase 7 (ActUnit/PEModule) is host-config only. Phase 8 is the full integration test.

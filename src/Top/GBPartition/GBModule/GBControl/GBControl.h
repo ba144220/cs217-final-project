@@ -29,6 +29,7 @@
 #include "GBSpec.h"
 #include "Spec.h"
 #include "AxiSpec.h"
+#include "../Pruner/Pruner.h"
 /*
   XXX: The current coding style of Push, Pop might not work for II = 1
   Might need another thread for sending read request
@@ -109,11 +110,15 @@ class GBControl : public match::Module {
   GBControlConfig gbcontrol_config;
   
   bool w_axi_rsp, w_done;
-  spec::Axi::SubordinateToRVA::Read rva_out_reg;    
+  spec::Axi::SubordinateToRVA::Read rva_out_reg;
+
+  spec::VectorType dense_buf[spec::kSparseM];
+  NVUINT4 sparse_read_counter;    
     
   void Reset() {
     state = IDLE;
     is_start = 0;
+    sparse_read_counter = 0;
     gbcontrol_config.Reset();
     ResetPorts();
   }
@@ -183,38 +188,56 @@ class GBControl : public match::Module {
         break;
       }
       case SEND: {
-        // Send X From GB to PE
-        //spec::StreamType data_out_reg;
         NVUINT3  memory_index = gbcontrol_config.memory_index_1;
-        NVUINT8  vector_index = gbcontrol_config.GetVectorIndex();
+        NVUINT8  base_vector = gbcontrol_config.GetVectorIndex();
+        NVUINT4  S = gbcontrol_config.GetSparseS();
+        NVUINT8  raw_vector_index = base_vector * S + sparse_read_counter;
         
         NVUINT16 timestep_index = gbcontrol_config.GetTimestepIndexGBControl();
-
-        // The timestep index here corresponds to hidden state (output) timestep index
-        //   for mode == 0: hidden state timestep index equals to input timestep index 
-        //   for mode == 1 or 2: hidden state timestep index needs right shift to match input timestep index
         if (gbcontrol_config.mode == 1 || gbcontrol_config.mode == 2) timestep_index = timestep_index >> 1;
-        
-        //XXX: use GB control version of GetTimestepIndex, the func is controlled by config.mode
         
         large_req_reg.is_write = 0;
         large_req_reg.memory_index = memory_index;
-        large_req_reg.vector_index = vector_index;
+        large_req_reg.vector_index = raw_vector_index;
         large_req_reg.timestep_index = timestep_index;
-        //cout << "large_req_reg.vector_index: " << large_req_reg.vector_index << "\t large_req_reg.timestep_index: " << large_req_reg.timestep_index << endl;
         large_req.Push(large_req_reg);
         break;
       }
       case SEND2: {
-        spec::StreamType data_out_reg;
-        NVUINT8  vector_index = gbcontrol_config.GetVectorIndex();
         large_rsp_reg = large_rsp.Pop();
-        
-        data_out_reg.data = large_rsp_reg.read_vector[0];
-        data_out_reg.index = x_index;
-        data_out_reg.logical_addr = vector_index;
-        // Send The data to PE (Streaming index = 0 => data x)
-        data_out.Push(data_out_reg);
+        dense_buf[sparse_read_counter] = large_rsp_reg.read_vector[0];
+
+        NVUINT4 S = gbcontrol_config.GetSparseS();
+        if (sparse_read_counter >= (S - 1)) {
+          spec::StreamType data_out_reg;
+          data_out_reg.index = x_index;
+          data_out_reg.logical_addr = gbcontrol_config.GetVectorIndex();
+
+          if (S > 1) {
+            spec::VectorType values_out;
+            spec::SparseIndexType index_out[spec::kVectorSize];
+            Pruner(dense_buf, gbcontrol_config.sparse_n, values_out, index_out);
+
+            spec::SparseIndexArrayType packed_idx = 0;
+            #pragma hls_unroll yes
+            for (int j = 0; j < spec::kVectorSize; j++) {
+              packed_idx.set_slc(j * spec::kSparseIndexWidth, index_out[j]);
+            }
+            data_out_reg.data = values_out;
+            data_out_reg.sparse_indices = packed_idx;
+          } else {
+            spec::SparseIndexArrayType identity_idx = 0;
+            #pragma hls_unroll yes
+            for (int j = 0; j < spec::kVectorSize; j++) {
+              spec::SparseIndexType idx = j % spec::kSparseM;
+              identity_idx.set_slc(j * spec::kSparseIndexWidth, idx);
+            }
+            data_out_reg.data = dense_buf[0];
+            data_out_reg.sparse_indices = identity_idx;
+          }
+
+          data_out.Push(data_out_reg);
+        }
         break;
       }
       case START: {
@@ -287,9 +310,9 @@ class GBControl : public match::Module {
     FSM next_state;
     switch (state) {
       case IDLE: {
-        // Wait for start signal (Axi config)
         if (is_start) {
           gbcontrol_config.ResetCounter();
+          sparse_read_counter = 0;
           next_state = SEND;
         }
         else {
@@ -302,14 +325,21 @@ class GBControl : public match::Module {
         break;
       }
       case SEND2: {
-        // Send Data from GB to PE
-        bool is_end = 0;
-        gbcontrol_config.UpdateVectorCounter(0, is_end);
-        if (is_end) {
-          next_state = START;
+        NVUINT4 S = gbcontrol_config.GetSparseS();
+        if (sparse_read_counter < (S - 1)) {
+          sparse_read_counter++;
+          next_state = SEND;
         }
         else {
-          next_state = SEND;
+          sparse_read_counter = 0;
+          bool is_end = 0;
+          gbcontrol_config.UpdateVectorCounter(0, is_end);
+          if (is_end) {
+            next_state = START;
+          }
+          else {
+            next_state = SEND;
+          }
         }
         break;
       }

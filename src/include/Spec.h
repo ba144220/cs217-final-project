@@ -44,6 +44,8 @@ namespace spec {
   const int kNumVectorLanes = 16;
 
   const int kNumSparseGroups = kVectorSize / kSparseM;
+  const int kSparseIndexArrayWidth = kVectorSize * kSparseIndexWidth;
+  typedef NVUINTW(kSparseIndexArrayWidth) SparseIndexArrayType;
 
   const int kAccumScale = 167;
   const int kAccumShift = 11;
@@ -99,18 +101,21 @@ namespace spec {
   class StreamType : public nvhls_message {
    public:
     VectorType data;
+    SparseIndexArrayType sparse_indices;
     NVUINT2 index;
     NVUINT8 logical_addr;
-    static const unsigned int width = 2 + 8 + VectorType::width;
+    static const unsigned int width = VectorType::width + kSparseIndexArrayWidth + 2 + 8;
     
     template <unsigned int Size>
     void Marshall(Marshaller<Size>& m) {
       m & data;
+      m & sparse_indices;
       m & index;
       m & logical_addr;
     }
     StreamType() {
       data = 0;
+      sparse_indices = 0;
       index = 0;
       logical_addr = 0;
     }  
@@ -133,6 +138,7 @@ namespace spec {
   {
     bool is_equal = true;
     is_equal &= (lhs.data == rhs.data);
+    is_equal &= (lhs.sparse_indices == rhs.sparse_indices);
     is_equal &= (lhs.index == rhs.index);
     is_equal &= (lhs.logical_addr == rhs.logical_addr);
 
@@ -141,7 +147,7 @@ namespace spec {
 
   inline std::ostream& operator<<(std::ostream& os,
                                   const StreamType& _st) {
-    os << hex << " data = " << _st.data << " index = " << _st.index << " logical_addr = " << _st.logical_addr << endl;
+    os << hex << " data = " << _st.data << " sparse_indices = " << _st.sparse_indices << " index = " << _st.index << " logical_addr = " << _st.logical_addr << endl;
     
     return os;
   }

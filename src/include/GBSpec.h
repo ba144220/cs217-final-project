@@ -106,7 +106,7 @@ public:
   NVUINT8 num_vector_2;
   NVUINT16 num_timestep_1;
   NVUINT16 num_timestep_2;
-
+  NVUINT4 sparse_n;
 
   NVUINT8 vector_counter;
   NVUINT16 timestep_counter;
@@ -121,6 +121,7 @@ public:
     num_vector_2   = 1;
     num_timestep_1 = 1;
     num_timestep_2 = 1;
+    sparse_n       = spec::kSparseM;
 
     ResetCounter();
   }
@@ -137,6 +138,8 @@ public:
       num_vector_2   = nvhls::get_slc<8>(write_data, 56);
       num_timestep_1 = nvhls::get_slc<16>(write_data, 64);
       num_timestep_2 = nvhls::get_slc<16>(write_data, 80);
+      sparse_n       = nvhls::get_slc<4>(write_data, 96);
+      if (sparse_n == 0) sparse_n = spec::kSparseM;
     }
   }
 
@@ -153,6 +156,7 @@ public:
       read_data.set_slc<8>(56, num_vector_2);
       read_data.set_slc<16>(64, num_timestep_1);
       read_data.set_slc<16>(80, num_timestep_2);
+      read_data.set_slc<4>(96, sparse_n);
     }
   }
 
@@ -164,6 +168,7 @@ public:
 
   NVUINT8 GetVectorIndex() const { return vector_counter; }
   NVUINT16 GetTimestepIndex() const { return timestep_counter; }
+  NVUINT4 GetSparseS() const { return spec::kSparseM / sparse_n; }
   NVUINT16 GetTimestepIndexGBControl() const {
     NVUINT16 out;
     switch (mode) {
