@@ -172,7 +172,7 @@ SC_MODULE(testbench) {
   
   testbench(sc_module_name name)
   : sc_module(name),
-     manager("manager", "./axi_commands_test.csv"),
+     manager("manager", "./sparse_axi_commands_test.csv"),
      clk("clk", 1.0, SC_NS, 0.5, 0, SC_NS, true),
      rst("rst"),
      dut("dut"),

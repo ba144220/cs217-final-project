@@ -133,6 +133,15 @@ class PEManager {
       return (output_index*num_input+input_index)*16 + base_weight;  
     }
   }
+
+  Address GetIndexAddr(Address input_index, Address output_index, bool is_cluster) const {
+    if (is_cluster) { // read 8 banks (hard coded)
+      return (output_index*num_input+input_index)*8 + base_weight;
+    }
+    else {
+      return (output_index*num_input+input_index)*16 + base_weight;  
+    }
+  }
   
   Address GetBiasAddr(Address output_index) const {
     return output_index + base_bias;
@@ -300,6 +309,7 @@ class PEConfig {
     read_data.set_slc<1>(24, is_bias);
     read_data.set_slc<4>(32, num_manager);
     read_data.set_slc<8>(40, num_output); 
+    read_data.set_slc<1>(48, is_sparse);
   }
 };
 

@@ -296,12 +296,11 @@ public:
       {
       case 0x1:
       {
-        // TODO: Make new opcodes, force is_sparse to 0 for now.
-        NVUINTW(spec::VectorType::width) config = rva_in_reg.data.slc<spec::VectorType::width>(0);
-        config[48] = 0;
-        pe_config.PEConfigWrite(config);
+        // NVUINTW(spec::VectorType::width) config = rva_in_reg.data.slc<spec::VectorType::width>(0);
+        // config[48] = 0;
+        // pe_config.PEConfigWrite(config);
 
-        // pe_config.PEConfigWrite(rva_in_reg.data);
+        pe_config.PEConfigWrite(rva_in_reg.data);
         break;
       }
       case 0x2:
@@ -466,14 +465,27 @@ public:
       // Do MAC (Datapath)
       // set weight SRAM read
       spec::PE::Weight::Address weight_base;      
-        weight_base = pe_manager[m_index].GetWeightAddr(pe_config.InputIndex(), pe_config.OutputIndex(), 0);
+      weight_base = pe_manager[m_index].GetWeightAddr(pe_config.InputIndex(), pe_config.OutputIndex(), 0);
+#pragma hls_unroll yes
+      for (int i = 0; i < spec::kNumVectorLanes; i++)
+      {
+        weight_read_addrs[i] = weight_base + i;
+        weight_read_req_valid[i] = 1;
+        weight_read_ready[i] = 1;
+      }
+
+      // set index SRAM read if sparse
+      if (pe_config.is_sparse){
+        spec::PE::Index::Address index_base;      
+        index_base = pe_manager[m_index].GetIndexAddr(pe_config.InputIndex(), pe_config.OutputIndex(), 0);
 #pragma hls_unroll yes
         for (int i = 0; i < spec::kNumVectorLanes; i++)
         {
-          weight_read_addrs[i] = weight_base + i;
-          weight_read_req_valid[i] = 1;
-          weight_read_ready[i] = 1;
+          index_read_addrs[i] = index_base + i;
+          index_read_req_valid[i] = 1;
+          index_read_ready[i] = 1;
         }
+      }
       
       // set input SRAM read
       input_read_ready[0] = 1;
@@ -482,7 +494,7 @@ public:
 
 
       // DEBUG
-      CDCOUT(sc_time_stamp() << " " << name() << " [SRAM-REQ] Addr: " << hex << weight_base << dec << endl, kDebugLevel);
+      CDCOUT(sc_time_stamp() <<  " [SRAM-REQ] Addr: " << hex << weight_base << dec << endl, kDebugLevel);
 
       break;
     }
@@ -545,11 +557,11 @@ public:
     if (state == MAC)
     {
       // DEBUG
-      CDCOUT(sc_time_stamp() << " " << name() << " [MAC-CHECK] Valid: " << weight_port_read_out_valid[0] 
+      CDCOUT(sc_time_stamp() <<  " [MAC-CHECK] Valid: " << weight_port_read_out_valid[0] 
              << " Weights: " << hex << weight_port_read_out[0] << dec << endl, kDebugLevel);
-      CDCOUT(sc_time_stamp() << " " << name() << " [MAC-CHECK] Valid: " << input_port_read_out_valid[0] 
+      CDCOUT(sc_time_stamp() <<  " [MAC-CHECK] Valid: " << input_port_read_out_valid[0] 
              << " Input: " << hex << input_port_read_out[0] << dec << endl, kDebugLevel);
-      CDCOUT(sc_time_stamp() << " " << name() << " [MAC-CHECK] Valid: " << index_port_read_out_valid[0] 
+      CDCOUT(sc_time_stamp() <<  " [MAC-CHECK] Valid: " << index_port_read_out_valid[0] 
              << " Index: " << hex << index_port_read_out[0] << dec << endl, kDebugLevel);
 
       spec::VectorType dp_in0[spec::kNumVectorLanes]; // weight lanes
@@ -577,30 +589,25 @@ public:
       Datapath(dp_in0, dp_in1, index, dp_out, pe_config.is_sparse);
 
 #pragma hls_unroll yes
-      for (int i = 0; i < spec::factor; i++)
+      for (int f = 0; f < spec::factor; f++)
       {
-        accum_vector[i] = dp_out[i];
-        //cout << "PECore: " << name() << " MAC accum_vector[" << i << "] = " << accum_vector[i] << endl;
+        accum_vector[f] = dp_out[f];
+        // DEBUG
+        CDCOUT(sc_time_stamp() <<  " [MAC-CHECK] OUT: "  << hex << accum_vector[f] << dec << endl, kDebugLevel);
       }
-
-      // DEBUG
-      CDCOUT(sc_time_stamp() << " " << name() << " [MAC-CHECK] OUT: "  << hex << accum_vector[0] << dec << endl, kDebugLevel);
     }
-      
   }
 
   void RunScale()
   {
     if (state == SCALE)
     {
-      // DEBUG
-      CDCOUT(sc_time_stamp() << " " << name() << " [SCALE-CHECK-PRE] Data[0]: "  << hex << accum_vector[0] << dec << endl, kDebugLevel);
-
-      // TODO: Potentially avoid scaling whole buffer if only index 0 contains valid outputs
       NVUINT8 scale = spec::kAccumScale;
       NVUINT8 right_shift = spec::kAccumShift;
 #pragma hls_unroll yes
       for (int f = 0; f < spec::factor; f++) {
+        // DEBUG
+        CDCOUT(sc_time_stamp() <<  " [SCALE-CHECK-PRE] Data["<<f<<"]: "  << hex << accum_vector[f] << dec << endl, kDebugLevel);
 #pragma hls_unroll yes
         for (int i = 0; i < spec::kNumVectorLanes; i++)
         {
@@ -618,13 +625,13 @@ public:
           act_port_reg[f][i] = scaled;
         }
 
+        // DEBUG
+        CDCOUT(sc_time_stamp() <<  " [SCALE-CHECK-POST] Data["<<f<<"]: "  << hex << act_port_reg[f] << dec << endl, kDebugLevel);
+
         // if not sparse, only f == 0 contains valid output, save power.
         if (!pe_config.is_sparse)
           break;
       }
-
-      // DEBUG
-      CDCOUT(sc_time_stamp() << " " << name() << " [SCALE-CHECK-POST] Data[0]: "  << hex << act_port_reg[0] << dec << endl, kDebugLevel);
     }
   }
 
@@ -632,7 +639,7 @@ public:
   {
     if (state == OUT)
     {
-      // TODO: need to add multi cycle logic to push act_port reg.
+      CDCOUT(sc_time_stamp() << " [PUSH-OUTPUT] Count: " << out_cnt << " Value = " << hex << act_port_reg[out_cnt] << endl, kDebugLevel);
       act_port.Push(act_port_reg[out_cnt]);
     }
   }
@@ -664,7 +671,7 @@ public:
       }
 
       // DEBUG
-      CDCOUT(sc_time_stamp() << " " << name() << " [AXI-RSP] Pushing. DataValid: " 
+      CDCOUT(sc_time_stamp() <<  " [AXI-RSP] Pushing. DataValid: " 
              << found_data << " Data: " << hex << rva_out_reg.data << dec << endl, kDebugLevel);
 
       rva_out.Push(rva_out_reg);
@@ -708,7 +715,7 @@ public:
     case MAC:
     {
       // DEBUG
-      CDCOUT(sc_time_stamp() << " " << name() << " [FSM-UPDATE] Valid check: " << weight_port_read_out_valid[0] << endl, kDebugLevel);
+      CDCOUT(sc_time_stamp() <<  " [FSM-UPDATE] Valid check: " << weight_port_read_out_valid[0] << endl, kDebugLevel);
       
       NVUINT4 m_index = pe_config.ManagerIndex();
       bool is_input_end = 0;
@@ -737,6 +744,7 @@ public:
       pe_config.UpdateManagerCounter(is_output_end);
       if (pe_config.is_sparse && (out_cnt < (spec::factor-1)))
       {
+        CDCOUT(sc_time_stamp() << " PECore OUT count = " << out_cnt << endl, kDebugLevel);
         out_cnt += 1;
         next_state = OUT;
       }
@@ -745,12 +753,12 @@ public:
         if (is_output_end)
         {
           next_state = IDLE;
-          CDCOUT(sc_time_stamp() << " PECore: " << name() << " Finish" << endl, kDebugLevel);
+          CDCOUT(sc_time_stamp() << " PECore Finish" << endl, kDebugLevel);
         }
         else
         {
           next_state = PRE;
-          CDCOUT(sc_time_stamp() << " PECore: " << name() << "next state = " << next_state << endl, kDebugLevel);
+          CDCOUT(sc_time_stamp() << " PECore next state = " << next_state << endl, kDebugLevel);
         }
         out_cnt = 0;
       }
@@ -765,7 +773,7 @@ public:
 
     // DEBUG
     if (state != next_state) {
-      CDCOUT(sc_time_stamp() << " " << name() << " [FSM] " 
+      CDCOUT(sc_time_stamp() <<  " [FSM] " 
              << state << " -> " << next_state << endl, kDebugLevel);
     }
     state = next_state;
@@ -794,7 +802,7 @@ public:
         // Can only move forward to computation if is_start = 1 (handled in UpdateFSM)
 
         // DEBUG
-        CDCOUT(sc_time_stamp() << " " << name() << " [FSM-Loop] State: " << state << endl, 5);
+        CDCOUT(sc_time_stamp() <<  " [FSM-Loop] State: " << state << endl, 5);
 
         RunFSM();
         BufferAccess();

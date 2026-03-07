@@ -21,7 +21,7 @@ include $(HLS_SCRIPTS)/Makefile_src
 
 .PHONY: all run
 
-all: clean sim_test run
+all: clean sim_test_debug run
 
 run:
 	./sim_test

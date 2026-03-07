@@ -112,6 +112,7 @@ class PERVA : public match::Module {
           case 0x4:
           case 0x5:
           case 0x6:
+          case 0x7:
             pe_rva_in.Push(rva_in_reg);
             break;
           case 0x8:
