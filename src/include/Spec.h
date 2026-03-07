@@ -32,7 +32,7 @@ namespace spec {
 
   // N:M Sparsity Params:
   const int kSparseM = 4;
-  const int kSparseIndexWidth = 2;
+  const int kSparseIndexWidth = nvhls::index_width<kSparseM>::val;
   typedef NVUINTW(kSparseIndexWidth) SparseIndexType;
 
   const int kIntWordWidth = 8; 
