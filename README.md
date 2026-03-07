@@ -568,15 +568,24 @@ The AXI command sequence in `src/Top/axi_commands_test.csv` must be updated to:
 
 ## Implementation order
 
-| Phase | Module | Type | Effort | Dependencies |
-|-------|--------|------|--------|-------------|
-| 1 | `Spec.h` | Modify | Small | None |
-| 2 | `PECoreSpec.h` | Modify | Small | Phase 1 |
-| 3 | `Pruner` | **New** | Medium | Phase 1 |
-| 4 | `PECore` | Modify | **Large** | Phase 1, 2, Datapath (done) |
-| 5 | `GBControl` + `GBSpec.h` | Modify | Medium | Phase 1, 3 |
-| 6 | `DataBus` | Modify | Small | Phase 1 |
-| 7 | `ActUnit` / `PEModule` | Modify | Small | Phase 4 |
-| 8 | `Top` testbench + AXI commands | Modify | Medium | All above |
+| Phase | Module | Type | Effort | Status |
+|-------|--------|------|--------|--------|
+| 1 | `Spec.h` | Modify | Small | **Done** (sparse constants added) |
+| 2 | `PECoreSpec.h` | Modify | Small | **Done** (sparse_n field in PEConfig, AXI bits 48-51) |
+| 3 | `Pruner` | **New** | Medium | Pending |
+| 4a | `Datapath` | Modify | Medium | **Done** (slot-level MAC with index muxing) |
+| 4b | `PECore` | Modify | **Large** | **Done** (per-slot accumulators, index register file, multi-output FSM) |
+| 5 | `GBControl` + `GBSpec.h` | Modify | Medium | Pending |
+| 6 | `DataBus` | Modify | Small | Pending |
+| 7 | `ActUnit` / `PEModule` | Modify | Small | Pending |
+| 8 | `Top` testbench + AXI commands | Modify | Medium | Pending |
 
-Phases 3 and 4 can proceed in parallel. Phase 5 depends on the Pruner. Phase 8 is the full integration test.
+### PECore implementation notes (Phase 4b)
+
+- **Accumulators**: Replaced single `AccumVectorType accum_vector` with per-slot `AccumScalarType accum_slots[kNumVectorLanes][kSparseM]`. Accumulation uses `+=` across input chunks (fixing a pre-existing `=` that only worked for num_input=1).
+- **Index storage**: Added register file `sparse_index_mem[kEntriesPerBank]` (32 bits per entry for M=4). Written via AXI region 0x7. Initialized to identity pattern so dense mode works without explicit index writes.
+- **Multi-output FSM**: After MAC, loops SCALE→OUT for S=M/N vectors using `sparse_output_counter`. RunScale combines the N consecutive slots belonging to each output vector.
+- **Parameterization**: All code uses `spec::kSparseM`, `spec::kSparseIndexWidth`, `spec::kNumSparseGroups` — changing `kSparseM` to 8 in Spec.h would upgrade to M=8 support.
+- **Testbench**: Verified with 2:4 sparsity (N=2, S=2). Exact bit-level match on all 32 output lanes across 2 output vectors, plus 20 AXI read/write round-trip checks.
+
+Phases 3 and 5-8 remain. Phase 5 depends on the Pruner. Phase 8 is the full integration test.

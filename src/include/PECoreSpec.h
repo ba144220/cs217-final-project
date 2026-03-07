@@ -178,6 +178,7 @@ class PEConfig {
   NVUINT1   is_bias;
   NVUINT4   num_manager;      // number of matrix-vector mul (1 or 2)
   NVUINT8   num_output;       // number of output vector per matrix vector mul (For LSTM it should be 4*num_output in act unit) 
+  NVUINT4   sparse_n;         // runtime N for N:M sparsity (1, 2, or kSparseM=dense)
   
   // Counters 
  protected:
@@ -210,6 +211,7 @@ class PEConfig {
     is_bias       = 0;
     num_manager    = 1;   // should be initialize to 1 to avoid error
     num_output    = 1;    // should be initialize to 1 to avoid error
+    sparse_n      = spec::kSparseM;  // default dense
     
     ResetCounter();
   }
@@ -271,6 +273,8 @@ class PEConfig {
     is_bias               = nvhls::get_slc<1>(write_data, 24);
     num_manager           = nvhls::get_slc<4>(write_data, 32);
     num_output            = nvhls::get_slc<8>(write_data, 40);
+    sparse_n              = nvhls::get_slc<4>(write_data, 48);
+    if (sparse_n == 0) sparse_n = spec::kSparseM;
   }
 
   void PEConfigRead(NVUINTW(write_width)& read_data) const {
@@ -282,6 +286,7 @@ class PEConfig {
     read_data.set_slc<1>(24, is_bias);
     read_data.set_slc<4>(32, num_manager);
     read_data.set_slc<8>(40, num_output); 
+    read_data.set_slc<4>(48, sparse_n);
   }
 };
 

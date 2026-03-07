@@ -29,8 +29,9 @@
 #include <sstream>
 #include <string>
 #include <cstdlib>
-#include <math.h> // testbench only
+#include <math.h>
 #include <queue>
+#include <algorithm>
 
 #include "PECore.h"
 #include "Spec.h"
@@ -47,6 +48,11 @@
 #ifdef COV_ENABLE
 #pragma CTC SKIP
 #endif
+
+static const int M = spec::kSparseM;
+static const int V = spec::kVectorSize;
+static const int L = spec::kNumVectorLanes;
+static const int G = spec::kNumSparseGroups;
 
 // ---------------- Source ----------------
 SC_MODULE(Source)
@@ -68,43 +74,33 @@ SC_MODULE(Source)
 
   void run()
   {
-    // Reset handshakes
     start.Reset();
     input_port.Reset();
     rva_in.Reset();
 
-    wait(); // wait for reset release
+    wait();
 
     for (unsigned i = 0; i < src_vec.size(); i++)
     {
       if (src_vec[i].rw == 1)
       {
-        /*std::cout << std::hex << sc_time_stamp()
-                  << " Source WRITE data " << src_vec[i].data
-                  << " and addr " << src_vec[i].addr << std::endl;*/
         start.Push(false);
         rva_in.Push(src_vec[i]);
       }
-
       wait();
     }
 
-
-    wait(100, SC_NS); // wait for DUT to process the start signal
-
+    wait(100, SC_NS);
     start.Push(true);
-    wait(100, SC_NS); // wait for DUT to process the start signal
+    wait(100, SC_NS);
 
     for (unsigned i = 0; i < src_vec.size(); i++)
     {
       if (src_vec[i].rw == 0)
       {
-        /*std::cout << std::hex << sc_time_stamp()
-                  << " Source READ addr " << src_vec[i].addr << std::endl;*/
         start.Push(false);
         rva_in.Push(src_vec[i]);
       }
-
       wait();
     }
   }
@@ -119,7 +115,7 @@ SC_MODULE(Dest)
   Connections::In<spec::ActVectorType> act_port;
 
   spec::ActVectorType act_port_reg;
-  spec::ActVectorType act_vector;
+  std::vector<spec::ActVectorType> expected_act_vectors;
   std::vector<spec::Axi::SubordinateToRVA::Read> dest_vec;
   spec::Axi::SubordinateToRVA::Read rva_out_dest;
 
@@ -137,48 +133,52 @@ SC_MODULE(Dest)
 
     wait();
 
-    unsigned i = 0;
+    unsigned int act_idx = 0;
+    unsigned int rva_idx = 0;
     while (1)
     {
-      if (act_port.PopNB(act_port_reg))
+      if (act_idx < expected_act_vectors.size() && act_port.PopNB(act_port_reg))
       {
-        double diff = 0;
+        std::cout << "--- ActPort output " << act_idx << " ---" << std::endl;
+        bool act_pass = true;
         for (int j = 0; j < spec::kNumVectorLanes; j++)
         {
-          std::cout << "ActPort Computed value = " << act_port_reg[j] << " and expected value = " << act_vector[j] << std::endl;
-          diff += fabs(double(act_port_reg[j]) - double(act_vector[j]))/
-                        double(act_vector[j]);
+          bool lane_ok = (act_port_reg[j] == expected_act_vectors[act_idx][j]);
+          if (!lane_ok) act_pass = false;
+          std::cout << "  lane[" << j << "] got=" << act_port_reg[j]
+                    << " exp=" << expected_act_vectors[act_idx][j]
+                    << (lane_ok ? " OK" : " MISMATCH") << std::endl;
         }
-        std::cout << "Dest: Difference observed in compute Act and expected value " << diff * 100 / spec::kNumVectorLanes <<  "%" << std::endl;
+        if (!act_pass) {
+          SC_REPORT_ERROR("Dest", "ActPort output mismatch");
+        } else {
+          std::cout << "  ActPort output " << act_idx << " PASS" << std::endl;
+        }
+        act_idx++;
       }
+
       if (rva_out.PopNB(rva_out_dest))
       {
-        /*std::cout << std::hex << sc_time_stamp()
-                  << " Dest got rva data = " << rva_out_dest.data
-                  << " (resp_idx=" << std::dec << i << ")" << std::endl;*/
-
-        // Defensive bounds check
-        assert(i < dest_vec.size() && "Received more responses than expected.");
-
-        if (rva_out_dest.data != dest_vec[i].data)
+        assert(rva_idx < dest_vec.size() && "Received more responses than expected.");
+        if (rva_out_dest.data != dest_vec[rva_idx].data)
         {
           std::ostringstream oss;
-          oss << "Mismatch at resp " << i
-              << ": expected 0x" << std::hex << dest_vec[i].data
+          oss << "AXI read mismatch at resp " << rva_idx
+              << ": expected 0x" << std::hex << dest_vec[rva_idx].data
               << " got 0x" << rva_out_dest.data;
           SC_REPORT_ERROR("Dest", oss.str().c_str());
-          assert(false);
         }
-        /*else
-        {
-          std::cout << "Dest: Response " << i << " matches expected value." << std::endl;
-        }*/
-        i++;
-        if (i >= dest_vec.size())
-        {
-              sc_stop();
-              return;
-        }
+        rva_idx++;
+      }
+
+      bool act_done = (act_idx >= expected_act_vectors.size());
+      bool rva_done = (rva_idx >= dest_vec.size());
+      if (act_done && rva_done)
+      {
+        std::cout << "All " << act_idx << " act outputs and "
+                  << rva_idx << " AXI responses verified." << std::endl;
+        sc_stop();
+        return;
       }
       wait();
     }
@@ -212,8 +212,6 @@ SC_MODULE(testbench)
         source("source"),
         dest("dest")
   {
-
-    // DUT binds
     dut.clk(clk);
     dut.rst(rst);
     dut.start(start);
@@ -223,14 +221,12 @@ SC_MODULE(testbench)
     dut.act_port(act_port);
     dut.SC_SRAM_CONFIG(SC_SRAM_CONFIG);
 
-    // SRC binds
     source.clk(clk);
     source.rst(rst);
     source.start(start);
     source.input_port(input_port);
     source.rva_in(rva_in);
 
-    // DEST binds
     dest.clk(clk);
     dest.rst(rst);
     dest.rva_out(rva_out);
@@ -241,89 +237,171 @@ SC_MODULE(testbench)
     SC_THREAD(run);
   }
 
+  // Extract the j-th kIntWordWidth element from a packed VectorType-width value
+  static spec::ScalarType get_elem(const NVUINTW(spec::VectorType::width)& packed, int j)
+  {
+    return (packed >> (spec::kIntWordWidth * j)) & ((1 << spec::kIntWordWidth) - 1);
+  }
+
   void testset()
   {
+    const int SPARSE_N = 2;
+    const int S = M / SPARSE_N;
+
     spec::Axi::SubordinateToRVA::Write rva_write_tmp;
     spec::Axi::SubordinateToRVA::Read rva_read_tmp;
 
-    // Keep local copies of what we write so we can expect readbacks
     NVUINTW(spec::VectorType::width) peconfig_written = 0;
-    NVUINTW(spec::VectorType::width) manager1_cfg_written = 0;
-    NVUINTW(spec::VectorType::width) weight_written[spec::kNumVectorLanes];
+    NVUINTW(spec::VectorType::width) manager_cfg_written = 0;
+    NVUINTW(spec::VectorType::width) weight_written[L];
     NVUINTW(spec::VectorType::width) input_written = 0;
+    NVUINTW(V * spec::kSparseIndexWidth) index_written = 0;
 
     // ---------------------------
-    // 1) WRITE PEConfig (region 0x4, local_index = 0x0001)
+    // 1) WRITE PEConfig (sparse_n=2, num_manager=1, num_output=1, is_valid=1)
+    //    bits: [0]=is_valid=1, [32:35]=num_manager=1, [40:47]=num_output=1, [48:51]=sparse_n=2
     // ---------------------------
     rva_write_tmp.rw = 1;
-    rva_write_tmp.data = set_bytes<8>("00_00_01_01_00_00_00_01");
-    rva_write_tmp.addr = set_bytes<3>("40_00_10"); // correct local_index
+    rva_write_tmp.data = set_bytes<8>("00_02_01_01_00_00_00_01");
+    rva_write_tmp.addr = set_bytes<3>("40_00_10");
     peconfig_written = rva_write_tmp.data;
     source.src_vec.push_back(rva_write_tmp);
 
     // ---------------------------
-    // 2) WRITE WEIGHT SRAM (region 0x5, addr 0x0010)
+    // 2) WRITE WEIGHT SRAM (16 weight vectors, one per lane)
     // ---------------------------
-    for (int i = 0; i < spec::kNumVectorLanes; i++)
+    for (int i = 0; i < L; i++)
     {
       rva_write_tmp.rw = 1;
       rva_write_tmp.data = nvhls::get_rand<spec::VectorType::width>();
       rva_write_tmp.addr = (0x5u << 20) | (static_cast<uint32_t>(i) << 4);
       source.src_vec.push_back(rva_write_tmp);
-      weight_written[i] = rva_write_tmp.data; // accumulate for expected readback
+      weight_written[i] = rva_write_tmp.data;
     }
 
     // ---------------------------
-    // 3) WRITE INPUT SRAM (region 0x6, addr 0x0020)
+    // 3) Generate S=2 random vectors, prune top-N=2 per M-group, interleave
     // ---------------------------
+    long long raw_act[M][V]; // max M vectors
+    for (int v = 0; v < S; v++)
+      for (int j = 0; j < V; j++)
+        raw_act[v][j] = (long long)nvhls::get_rand<spec::kIntWordWidth>();
+
+    // Prune: for each vector, for each group, keep top-N by value (unsigned)
+    long long sel_vals[M][G][M];
+    int       sel_idxs[M][G][M];
+    for (int v = 0; v < S; v++)
+    {
+      for (int g = 0; g < G; g++)
+      {
+        struct Elem { long long val; int idx; } elems[M];
+        for (int k = 0; k < M; k++) {
+          elems[k].val = raw_act[v][g * M + k];
+          elems[k].idx = k;
+        }
+        // Sort descending by value (unsigned, so larger value = higher magnitude)
+        for (int a = 0; a < M; a++)
+          for (int b = a + 1; b < M; b++)
+            if (elems[b].val > elems[a].val)
+              std::swap(elems[a], elems[b]);
+
+        for (int k = 0; k < SPARSE_N; k++) {
+          sel_vals[v][g][k] = elems[k].val;
+          sel_idxs[v][g][k] = elems[k].idx;
+        }
+      }
+    }
+
+    // Interleave into one input vector + index array
+    long long interleaved_val[V] = {};
+    int       interleaved_idx[V] = {};
+    for (int g = 0; g < G; g++)
+      for (int v = 0; v < S; v++)
+        for (int k = 0; k < SPARSE_N; k++) {
+          int pos = g * M + v * SPARSE_N + k;
+          interleaved_val[pos] = sel_vals[v][g][k];
+          interleaved_idx[pos] = sel_idxs[v][g][k];
+        }
+
+    // Pack into VectorType-width bitvector
+    NVUINTW(spec::VectorType::width) packed_input = 0;
+    for (int j = 0; j < V; j++) {
+      NVUINTW(spec::kIntWordWidth) val = (spec::ScalarType)interleaved_val[j];
+      packed_input.set_slc(j * spec::kIntWordWidth, val);
+    }
+
+    // Pack indices
+    NVUINTW(V * spec::kSparseIndexWidth) packed_indices = 0;
+    for (int j = 0; j < V; j++) {
+      NVUINTW(spec::kSparseIndexWidth) idx = interleaved_idx[j];
+      packed_indices.set_slc(j * spec::kSparseIndexWidth, idx);
+    }
+
+    // WRITE INPUT (region 0x6, addr 0)
     rva_write_tmp.rw = 1;
-    rva_write_tmp.data = nvhls::get_rand<spec::VectorType::width>();
+    rva_write_tmp.data = packed_input;
     rva_write_tmp.addr = set_bytes<3>("60_00_00");
     input_written = rva_write_tmp.data;
     source.src_vec.push_back(rva_write_tmp);
 
+    // WRITE SPARSE INDICES (region 0x7, addr 0)
+    rva_write_tmp.rw = 1;
+    rva_write_tmp.data = 0;
+    rva_write_tmp.data.set_slc(0, packed_indices);
+    rva_write_tmp.addr = (0x7u << 20) | (0u << 4);
+    index_written = packed_indices;
+    source.src_vec.push_back(rva_write_tmp);
+
     // ---------------------------
-    // 4) WRITE Manager1 config (region 0x4, local_index = 0x0004)
+    // 4) WRITE Manager0 config (num_input=1)
     // ---------------------------
     rva_write_tmp.rw = 1;
     rva_write_tmp.data = set_bytes<8>("00_00_00_00_00_00_01_00");
     rva_write_tmp.addr = set_bytes<3>("40_00_20");
-    manager1_cfg_written = rva_write_tmp.data;
+    manager_cfg_written = rva_write_tmp.data;
     source.src_vec.push_back(rva_write_tmp);
 
-    // Expected Act Vector
-    spec::ActVectorType act_vector;
-    spec::AccumScalarType accum ;
-    for (int i = 0; i < spec::kNumVectorLanes; i++)
+    // ---------------------------
+    // 5) Compute expected act_port outputs (S=2 vectors)
+    // ---------------------------
+    for (int v = 0; v < S; v++)
     {
-      accum = 0;
-      for (int j = 0; j < spec::kVectorSize; j++)
+      spec::ActVectorType expected;
+      for (int i = 0; i < L; i++)
       {
-        spec::ScalarType weight = (weight_written[i] >> spec::kIntWordWidth*j) & ((1 << spec::kIntWordWidth) - 1);
-        spec::ScalarType input = (input_written >> spec::kIntWordWidth*j) & ((1 << spec::kIntWordWidth) - 1);
-        accum += weight * input;
-        //cout << "Weight = " << weight << " Input = " << input << " Partial sum = " << accum << std::endl;
+        long long combined = 0;
+        for (int s = v * SPARSE_N; s < (v + 1) * SPARSE_N; s++)
+        {
+          for (int g = 0; g < G; g++)
+          {
+            int pos   = g * M + s;
+            int w_pos = g * M + interleaved_idx[pos];
+            long long in_elem = (long long)get_elem(packed_input, pos);
+            long long w_elem  = (long long)get_elem(weight_written[i], w_pos);
+            combined += in_elem * w_elem;
+          }
+        }
+        long long scaled = (combined * (long long)spec::kAccumScale) >> spec::kAccumShift;
+        if (scaled > spec::kActWordMax) scaled = spec::kActWordMax;
+        else if (scaled < spec::kActWordMin) scaled = spec::kActWordMin;
+        expected[i] = (spec::ActScalarType)scaled;
       }
-      act_vector[i] = int(double(accum) /  12.25); // 12.25 is the scale factor
+      dest.expected_act_vectors.push_back(expected);
     }
-    dest.act_vector = act_vector;
-
-    // ---- NOTE ----
-    // We DO NOT push expected responses for writes.
 
     // ---------------------------
-    // Now issue READs and push expected responses in the same order.
+    // 6) Issue READs and push expected responses
     // ---------------------------
 
-    // A) READ PEConfig (0x4:0x0001)
+    // READ PEConfig
     rva_write_tmp.rw = 0;
     rva_write_tmp.addr = set_bytes<3>("40_00_10");
     source.src_vec.push_back(rva_write_tmp);
     rva_read_tmp.data = peconfig_written;
     dest.dest_vec.push_back(rva_read_tmp);
 
-    // B) READ WEIGHT SRAM (0x5:0x0010)
-    for (int i = 0; i < spec::kNumVectorLanes; i++)
+    // READ WEIGHT SRAM
+    for (int i = 0; i < L; i++)
     {
       rva_write_tmp.rw = 0;
       rva_write_tmp.addr = (0x5u << 20) | (static_cast<uint32_t>(i) << 4);
@@ -332,18 +410,25 @@ SC_MODULE(testbench)
       dest.dest_vec.push_back(rva_read_tmp);
     }
 
-    // C) READ INPUT SRAM (0x6:0x0020)
+    // READ INPUT SRAM
     rva_write_tmp.rw = 0;
     rva_write_tmp.addr = set_bytes<3>("60_00_00");
     source.src_vec.push_back(rva_write_tmp);
     rva_read_tmp.data = input_written;
     dest.dest_vec.push_back(rva_read_tmp);
 
-    // D) READ Manager1 config (0x4:0x0004)
+    // READ SPARSE INDICES
+    rva_write_tmp.rw = 0;
+    rva_write_tmp.addr = (0x7u << 20) | (0u << 4);
+    source.src_vec.push_back(rva_write_tmp);
+    rva_read_tmp.data = index_written;
+    dest.dest_vec.push_back(rva_read_tmp);
+
+    // READ Manager0 config
     rva_write_tmp.rw = 0;
     rva_write_tmp.addr = set_bytes<3>("40_00_20");
     source.src_vec.push_back(rva_write_tmp);
-    rva_read_tmp.data = manager1_cfg_written;
+    rva_read_tmp.data = manager_cfg_written;
     dest.dest_vec.push_back(rva_read_tmp);
   }
 
@@ -356,9 +441,8 @@ SC_MODULE(testbench)
     rst.write(true);
     std::cout << "@" << sc_time_stamp() << " De-Asserting reset" << std::endl;
 
-    // Plenty of time for AXI and scratchpad latencies
     wait(10000, SC_NS);
-    std::cout << "@" << sc_time_stamp() << " sc_stop" << std::endl;
+    std::cout << "@" << sc_time_stamp() << " sc_stop (timeout)" << std::endl;
     sc_stop();
   }
 };

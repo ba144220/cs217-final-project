@@ -68,9 +68,20 @@ public:
   };
   FSM state;
 
-  // accumulator regs
-  spec::AccumVectorType accum_vector;
+  // Per-slot accumulators for sparse datapath: [lane][slot]
+  spec::AccumScalarType accum_slots[spec::kNumVectorLanes][spec::kSparseM];
   spec::ActVectorType act_port_reg;
+
+  // Sparse index register file: packed indices per input address
+  // Each entry holds kVectorSize indices of kSparseIndexWidth bits
+  static const int kSparseIndexPackedWidth = spec::kVectorSize * spec::kSparseIndexWidth;
+  NVUINTW(kSparseIndexPackedWidth) sparse_index_mem[spec::PE::Input::kEntriesPerBank];
+
+  // Tracks which interleaved output vector is being emitted (0..M/N-1)
+  NVUINT4 sparse_output_counter;
+
+  // Saved input address for index lookup in RunMac
+  spec::PE::Input::Address current_input_addr;
 
   // Indicate the Computation part is activated
   bool is_start;
@@ -177,12 +188,15 @@ public:
   void Reset() {
     state    = IDLE; // reset state
     is_start = 0;    // reset start signal
+    sparse_output_counter = 0;
+    current_input_addr = 0;
     for (unsigned i = 0; i < spec::PE::kNumPEManagers; i++) {
       pe_manager[i].Reset(); // reset PE manager counters
     }
     pe_config.Reset(); // reset PE configuration registers
     ResetAccum();      // reset accumulator registers
     ResetPorts();      // reset input/output ports
+    ResetSparseIndices(); // initialize index register file to identity
   } // Reset
 
   // Reset input/output ports
@@ -196,9 +210,28 @@ public:
 
   // Reset accumulator registers
   void ResetAccum() {
-    accum_vector = 0;
+#pragma hls_unroll yes
+    for (int i = 0; i < spec::kNumVectorLanes; i++) {
+#pragma hls_unroll yes
+      for (int s = 0; s < spec::kSparseM; s++) {
+        accum_slots[i][s] = 0;
+      }
+    }
     act_port_reg = 0;
   } // ResetAccum
+
+  // Initialize sparse index register file to identity pattern
+  // Identity: index[j] = j % kSparseM, so dense mode works without explicit index writes
+  void ResetSparseIndices() {
+    NVUINTW(kSparseIndexPackedWidth) identity = 0;
+    for (int j = 0; j < spec::kVectorSize; j++) {
+      NVUINTW(spec::kSparseIndexWidth) idx = j % spec::kSparseM;
+      identity.set_slc(j * spec::kSparseIndexWidth, idx);
+    }
+    for (int e = 0; e < spec::PE::Input::kEntriesPerBank; e++) {
+      sparse_index_mem[e] = identity;
+    }
+  } // ResetSparseIndices
 
   // Reset SRAM buffer interface signals
   void ResetBufferInputs() {
@@ -281,6 +314,11 @@ public:
       input_write_data[0] = rva_in_reg.data;
       break;
     }
+    case 0x7:
+    { // Sparse Index Register File
+      sparse_index_mem[local_index] = nvhls::get_slc<kSparseIndexPackedWidth>(rva_in_reg.data, 0);
+      break;
+    }
     default:
     {
       break;
@@ -341,6 +379,11 @@ public:
       input_read_ready[0] = 1;
       break;
     }
+    case 0x7:
+    { // Sparse Index Register File
+      rva_out_reg.data = sparse_index_mem[local_index];
+      break;
+    }
     default:
     {
       break;
@@ -399,7 +442,6 @@ public:
     case MAC:
     {
       NVUINT4 m_index = pe_config.ManagerIndex();
-      // Do MAC (Datapath)
       // set weight SRAM read
       spec::PE::Weight::Address weight_base;      
         weight_base = pe_manager[m_index].GetWeightAddr(pe_config.InputIndex(), pe_config.OutputIndex(), 0);
@@ -411,9 +453,10 @@ public:
           weight_read_ready[i] = 1;
         }
       
-      // set input SRAM read
+      // set input SRAM read and save address for index lookup in RunMac
+      current_input_addr = pe_manager[m_index].GetInputAddr(pe_config.InputIndex());
       input_read_ready[0] = 1;
-      input_read_addrs[0] = pe_manager[m_index].GetInputAddr(pe_config.InputIndex());
+      input_read_addrs[0] = current_input_addr;
       input_read_req_valid[0] = 1;
 
       break;
@@ -465,55 +508,72 @@ public:
   {
     if (state == MAC)
     {
-      spec::VectorType dp_in0[spec::kNumVectorLanes]; // weight lanes
-      spec::VectorType dp_in1; // input vector
-      spec::AccumVectorType dp_out; // Datapath output
+      spec::VectorType dp_in0[spec::kNumVectorLanes];
+      spec::VectorType dp_in1;
+      spec::SparseIndexType dp_index[spec::kVectorSize];
+      spec::AccumScalarType dp_out[spec::kNumVectorLanes][spec::kSparseM];
       
-#pragma hls_unroll yes
-        for (int i = 0; i < spec::kNumVectorLanes; i++)
-        {
-          dp_in0[i] = weight_port_read_out[i];
-          //cout << "PECore: " << name() << " MAC dp_in0[" << i << "] = " << dp_in0[i] << endl;
-        }
-      
-      dp_in1 = input_port_read_out[0];
-      //cout << "PECore: " << name() << " MAC dp_in1 = " << dp_in1 << endl;
-
-      Datapath(dp_in0, dp_in1, dp_out);
-
 #pragma hls_unroll yes
       for (int i = 0; i < spec::kNumVectorLanes; i++)
       {
-        accum_vector[i] = dp_out[i];
-        //cout << "PECore: " << name() << " MAC accum_vector[" << i << "] = " << accum_vector[i] << endl;
+        dp_in0[i] = weight_port_read_out[i];
+      }
+      
+      dp_in1 = input_port_read_out[0];
+
+      // Extract sparse indices from the register file
+      NVUINTW(kSparseIndexPackedWidth) packed = sparse_index_mem[current_input_addr];
+#pragma hls_unroll yes
+      for (int j = 0; j < spec::kVectorSize; j++)
+      {
+        dp_index[j] = nvhls::get_slc<spec::kSparseIndexWidth>(packed, j * spec::kSparseIndexWidth);
       }
 
+      Datapath(dp_in0, dp_in1, dp_index, dp_out);
+
+      // Accumulate slot sums across input chunks
+#pragma hls_unroll yes
+      for (int i = 0; i < spec::kNumVectorLanes; i++)
+      {
+#pragma hls_unroll yes
+        for (int s = 0; s < spec::kSparseM; s++)
+        {
+          accum_slots[i][s] += dp_out[i][s];
+        }
+      }
     }
-      
   }
 
   void RunScale()
   {
     if (state == SCALE)
     {
-
       NVUINT8 scale = spec::kAccumScale;
       NVUINT8 right_shift = spec::kAccumShift;
-      spec::AccumVectorType accum_vector_out;
+      NVUINT4 n = pe_config.sparse_n;
+      NVUINT4 base_slot = sparse_output_counter * n;
+
 #pragma hls_unroll yes
       for (int i = 0; i < spec::kNumVectorLanes; i++)
       {
-        accum_vector_out[i] = (accum_vector[i] * scale) >> right_shift;
+        // Combine the N consecutive slots belonging to this output vector
+        spec::AccumScalarType combined = 0;
+#pragma hls_unroll yes
+        for (int s = 0; s < spec::kSparseM; s++)
+        {
+          if (s >= base_slot && s < (base_slot + n))
+            combined += accum_slots[i][s];
+        }
 
-        // Do overflow checking and cutting
-        if (accum_vector_out[i] > spec::kActWordMax)
-          accum_vector_out[i] = spec::kActWordMax;
-        else if (accum_vector_out[i] < spec::kActWordMin)
-          accum_vector_out[i] = spec::kActWordMin;
+        spec::AccumScalarType scaled = (combined * scale) >> right_shift;
+
+        if (scaled > spec::kActWordMax)
+          scaled = spec::kActWordMax;
+        else if (scaled < spec::kActWordMin)
+          scaled = spec::kActWordMin;
         
-        act_port_reg[i] = accum_vector_out[i];
+        act_port_reg[i] = scaled;
       }
-
     }
   }
 
@@ -600,17 +660,29 @@ public:
 
     case OUT:
     {
-      bool is_output_end = 0;
-      pe_config.UpdateManagerCounter(is_output_end);
-      if (is_output_end)
+      NVUINT4 num_sparse_outputs = spec::kSparseM / pe_config.sparse_n;
+      if (sparse_output_counter < (num_sparse_outputs - 1))
       {
-        next_state = IDLE;
-        CDCOUT(sc_time_stamp() << " PECore: " << name() << " Finish" << endl, kDebugLevel);
+        // More interleaved vectors to emit for this MAC pass
+        sparse_output_counter++;
+        next_state = SCALE;
       }
       else
       {
-        next_state = PRE;
-        CDCOUT(sc_time_stamp() << " PECore: " << name() << "next state = " << next_state << endl, kDebugLevel);
+        // All sparse outputs emitted; advance the manager/output counters
+        sparse_output_counter = 0;
+        bool is_output_end = 0;
+        pe_config.UpdateManagerCounter(is_output_end);
+        if (is_output_end)
+        {
+          next_state = IDLE;
+          CDCOUT(sc_time_stamp() << " PECore: " << name() << " Finish" << endl, kDebugLevel);
+        }
+        else
+        {
+          next_state = PRE;
+          CDCOUT(sc_time_stamp() << " PECore: " << name() << "next state = " << next_state << endl, kDebugLevel);
+        }
       }
       break;
     }
