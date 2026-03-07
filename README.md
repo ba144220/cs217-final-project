@@ -576,8 +576,8 @@ The AXI command sequence in `src/Top/axi_commands_test.csv` must be updated to:
 | 4a | `Datapath` | Modify | Medium | **Done** (slot-level MAC with index muxing) |
 | 4b | `PECore` | Modify | **Large** | **Done** (per-slot accumulators, index register file, multi-output FSM) |
 | 5 | `GBControl` + `GBSpec.h` | Modify | Medium | **Done** (sparse-aware SEND FSM, Pruner integration, StreamType widened) |
-| 6 | `DataBus` | Modify | Small | Pending |
-| 7 | `ActUnit` / `PEModule` | Modify | Small | Pending |
+| 6 | `DataBus` | Modify | Small | **Done** (no logic changes; testbench verifies GBSend/GBRecv with sparse StreamType) |
+| 7 | `ActUnit` / `PEModule` | Modify | Small | **Done** (no RTL changes; host sets `num_output = num_output_pe × S`) |
 | 8 | `Top` testbench + AXI commands | Modify | Medium | Pending |
 
 ### GBControl implementation notes (Phase 5)
@@ -603,4 +603,12 @@ The AXI command sequence in `src/Top/axi_commands_test.csv` must be updated to:
 - **Pruner**: Top-level function that prunes S=M/N dense vectors and interleaves results. For each vector, each M-group is independently pruned via PruneGroup. Interleaving assigns slot `s` to vector `s/N`, element `s%N` within each group — matching the Datapath's expected layout.
 - **Testbench**: Two-part verification: (1) Standalone property checks (value/index correctness, top-N optimality, index uniqueness) across all sparsity modes, (2) Round-trip Pruner→Datapath test comparing combined slot sums against zero-padded dense matmul reference. M=4: 224/224 passed. M=8: 480/480 passed.
 
-Phases 6-8 remain. Phase 6 (DataBus) requires no logic changes — only width adaptation already handled by the StreamType widening. Phase 7 (ActUnit/PEModule) is host-config only. Phase 8 is the full integration test.
+### DataBus implementation notes (Phase 6)
+
+- **No RTL changes**: `GBSend` and `GBRecv` are templated on `spec::StreamType`. The widened StreamType (170 bits with `sparse_indices`) is handled automatically.
+- **Testbench**: Replaced the compilation-only stub with a full testbench that instantiates `GBSend` and `GBRecv`, drives `StreamType` data with `sparse_indices` populated, and verifies broadcast (GBSend) and crossbar arbitration (GBRecv). 8/8 checks passed.
+
+### ActUnit / PEModule implementation notes (Phase 7)
+
+- **No RTL changes**: ActUnit processes `ActVectorType` vectors one-by-one and outputs `StreamType`. PEModule wires PECore, ActUnit, and PERVA using `StreamType`. Both compile and pass their existing testbenches unchanged.
+- **Host-side requirement**: With N:M sparsity, PECore produces S=M/N output vectors per MAC pass instead of 1. ActUnit must be configured with `num_output = num_output_pe × S` so it processes all S vectors before signaling done. For example, 2:4 sparsity (S=2) requires doubling `num_output`, 1:4 sparsity (S=4) requires quadrupling it.
