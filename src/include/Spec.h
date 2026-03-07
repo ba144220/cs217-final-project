@@ -31,7 +31,11 @@
 namespace spec {
 
   // N:M Sparsity Params:
+#ifdef SPARSE_M_OVERRIDE
+  const int kSparseM = SPARSE_M_OVERRIDE;
+#else
   const int kSparseM = 4;
+#endif
   const int kSparseIndexWidth = nvhls::index_width<kSparseM>::val;
   typedef NVUINTW(kSparseIndexWidth) SparseIndexType;
 

@@ -1,6 +1,6 @@
 /* N:M sparse Datapath self-checking testbench
  *
- * Tests all sparsity modes (N=1,2,4 with M=4). For each mode:
+ * Tests all sparsity modes (N=1,2,...,M for each power-of-2 N). For each mode:
  *   1. Generate random weights and M/N activation vectors
  *   2. Prune each vector: keep top-N elements per M-group
  *   3. Interleave pruned vectors into the MAC array layout
@@ -88,9 +88,12 @@ CCS_MAIN(int argc, char *argv[]) {
   int total_tests = 0;
   int failures    = 0;
 
-  int sparse_n_values[] = {1, 2, 4};
+  int sparse_n_values[16];
+  int num_n_values = 0;
+  for (int n = 1; n <= M; n *= 2)
+    sparse_n_values[num_n_values++] = n;
 
-  for (int ni = 0; ni < 3; ni++) {
+  for (int ni = 0; ni < num_n_values; ni++) {
     int N = sparse_n_values[ni];
     int num_vectors = M / N;
 

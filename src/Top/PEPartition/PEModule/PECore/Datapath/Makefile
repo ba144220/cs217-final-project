@@ -21,10 +21,20 @@ HLS_SCRIPTS ?= $(REPO_TOP)/scripts/hls/
 
 include $(HLS_SCRIPTS)/Makefile_src
 
-all: sim_test run
+SPARSE_M_VALUES ?= 4 8
 
-run:
-	./sim_test
+all: $(foreach m,$(SPARSE_M_VALUES),run_m$(m))
 
-sim_test: $(wildcard *.h) $(wildcard *.cpp)
-	$(CC) -o sim_test $(CFLAGS) $(USER_FLAGS) $(wildcard *.cpp) $(BOOSTLIBS) $(LIBS) > $(LOGFILE) 2>&1
+sim_test_m%: $(wildcard *.h) $(wildcard *.cpp)
+	$(CC) -o $@ $(CFLAGS) -DSPARSE_M_OVERRIDE=$* $(USER_FLAGS) $(wildcard *.cpp) $(BOOSTLIBS) $(LIBS) > build_m$*.log 2>&1
+
+run_m%: sim_test_m%
+	@echo "====== Running M=$* ======"
+	./$<
+
+run: run_m4
+
+sim_test: sim_test_m4
+
+clean_local:
+	rm -f sim_test_m* build_m*.log
