@@ -19,15 +19,23 @@ HLS_SCRIPTS ?= $(REPO_TOP)/scripts/hls/
 
 include $(HLS_SCRIPTS)/Makefile_src
 
-.PHONY: all run
+.PHONY: all run run_sparse run_all
 
-all: clean sim_test run
+all: clean sim_test run sim_test_sparse run_sparse
 
 run:
 	./sim_test
 
 sim_test: $(wildcard *.h) $(wildcard *.cpp)
 	$(CC) -o sim_test $(CFLAGS) $(USER_FLAGS) $(wildcard *.cpp) $(BOOSTLIBS) $(LIBS) > $(LOGFILE) 2>&1
+
+SPARSE_FLAGS = -DCSV_FILE=\"./axi_commands_sparse_test.csv\" -DEXPECTED_OUTPUTS=7 -DEXPECTED_DONES=3
+
+sim_test_sparse: $(wildcard *.h) $(wildcard *.cpp)
+	$(CC) -o sim_test_sparse $(CFLAGS) $(SPARSE_FLAGS) $(USER_FLAGS) $(wildcard *.cpp) $(BOOSTLIBS) $(LIBS) > $(LOGFILE) 2>&1
+
+run_sparse: sim_test_sparse
+	./sim_test_sparse
 
 sim_test_debug: $(wildcard *.h) $(wildcard *.cpp)
 	$(CC) -o sim_test $(CFLAGS) $(DEBUG_FLAG) $(USER_FLAGS) $(wildcard *.cpp) $(BOOSTLIBS) $(LIBS) > $(LOGFILE) 2>&1

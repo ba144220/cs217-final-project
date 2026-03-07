@@ -48,6 +48,16 @@
 #define NVHLS_VERIFY_BLOCKS (PEPartition)
 #include <nvhls_verify.h>
 
+#ifndef CSV_FILE
+#define CSV_FILE "./axi_commands_test.csv"
+#endif
+#ifndef EXPECTED_OUTPUTS
+#define EXPECTED_OUTPUTS 1
+#endif
+#ifndef EXPECTED_DONES
+#define EXPECTED_DONES 1
+#endif
+
 #ifdef COV_ENABLE
    #pragma CTC SKIP
 #endif
@@ -88,11 +98,13 @@ SC_MODULE(Dest) {
   spec::StreamType output_port_dest;
   bool done_dest;
 
-  bool output_port_popped = false;
-  bool done_signal_received = false;
+  int output_port_count;
+  int done_count;
 
 
   SC_CTOR(Dest) {
+    output_port_count = 0;
+    done_count = 0;
     SC_THREAD(PopOutport);
     sensitive << clk.pos();
     async_reset_signal_is(rst, false);
@@ -110,13 +122,14 @@ SC_MODULE(Dest) {
  
    while (1) {
      if (output_port.PopNB(output_port_dest)) {
-        cout << "Design output_port result: " << std::hex << output_port_dest.data << endl;
-        output_port_popped = true;
+        output_port_count++;
+        cout << "Design output_port result [" << std::dec << output_port_count
+             << "]: " << std::hex << output_port_dest.data << endl;
      }
      wait(); 
-   } // while
+   }
    
-  } //PopOutputport
+  }
 
   void PopDone() {
    done.Reset();
@@ -124,19 +137,20 @@ SC_MODULE(Dest) {
  
    while (1) {
      if (done.PopNB(done_dest)) {
-        cout << "Design done result: " << done_dest << endl;  
-        done_signal_received = true;
+        done_count++;
+        cout << "Design done result [" << std::dec << done_count
+             << "]: " << done_dest << endl;
      }
      wait(); 
-   } // while
+   }
    
-  } //PopDone
+  }
 
   void SimStop() {
     wait ();
     while(1) {
       wait();
-      if (output_port_popped && done_signal_received && axiManagerDone) {
+      if (output_port_count >= EXPECTED_OUTPUTS && done_count >= EXPECTED_DONES && axiManagerDone) {
         sc_stop(); 
       }
     }
@@ -172,7 +186,7 @@ SC_MODULE(testbench) {
   
   testbench(sc_module_name name)
   : sc_module(name),
-     manager("manager", "./axi_commands_test.csv"),
+     manager("manager", CSV_FILE),
      clk("clk", 1.0, SC_NS, 0.5, 0, SC_NS, true),
      rst("rst"),
      dut("dut"),
