@@ -28,6 +28,7 @@ inline void CAS(spec::ScalarType& val_a, spec::SparseIndexType& idx_a,
 // On exit, elements are rearranged in descending order of value. The first N
 // positions (for any valid power-of-2 N <= M) hold the top-N elements, with
 // idxs tracking their original positions.
+// TODO: Should be parameterized by M.
 inline void PruneGroup(
     spec::ScalarType vals[spec::kSparseM],
     spec::SparseIndexType idxs[spec::kSparseM])
