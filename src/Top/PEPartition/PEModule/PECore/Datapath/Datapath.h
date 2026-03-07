@@ -25,32 +25,52 @@
 #include <nvhls_types.h>
 #include "Spec.h"
 
-// Zero skipping 
-inline void ProductSum(const spec::VectorType in_1, const spec::VectorType in_2, spec::AccumScalarType& out) {
-  spec::AccumScalarType out_tmp = 0; 
-  
-  #pragma hls_unroll yes
-  #pragma cluster addtree 
-  #pragma cluster_type both  
-  for (int j = 0; j < spec::kVectorSize; j++) {
-    out_tmp += in_1[j]*in_2[j];
-  }
-  out = out_tmp;
-}
-
-inline void Datapath(spec::VectorType weight_in[spec::kNumVectorLanes], 
-              spec::VectorType input_in,
-              spec::AccumVectorType& accum_out)
+// Per-lane sparse dot product with weight muxing and slot-level accumulation.
+//
+// For each slot s (0..M-1), accumulates products across all groups:
+//   slot_sums[s] = sum_g( input[g*M+s] * weight[g*M + index[g*M+s]] )
+//
+// The index at each position selects which weight within the M-group to use,
+// enabling N:M sparse activation to be multiplied against the correct weight.
+inline void ProductSumSparse(
+    const spec::VectorType weight,
+    const spec::VectorType input,
+    const spec::SparseIndexType index[spec::kVectorSize],
+    spec::AccumScalarType slot_sums[spec::kSparseM])
 {
-  spec::AccumVectorType accum_out_tmp; 
+  #pragma hls_unroll yes
+  for (int s = 0; s < spec::kSparseM; s++) {
+    spec::AccumScalarType sum = 0;
 
-  #pragma hls_unroll yes 
-  for (int i = 0; i < spec::kNumVectorLanes; i++) {
-    ProductSum(weight_in[i], input_in, accum_out_tmp[i]);
+    #pragma hls_unroll yes
+    #pragma cluster addtree
+    #pragma cluster_type both
+    for (int g = 0; g < spec::kNumSparseGroups; g++) {
+      int pos   = g * spec::kSparseM + s;
+      int w_pos = g * spec::kSparseM + (int)index[pos];
+      sum += input[pos] * weight[w_pos];
+    }
+    slot_sums[s] = sum;
   }
-  
-  accum_out = accum_out_tmp;
 }
 
+// Sparse datapath: all kNumVectorLanes lanes in parallel.
+//
+// Each lane produces kSparseM slot sums. The caller combines them based on
+// the runtime sparsity level N:
+//   N=1 (1:M): each slot sum is one vector's partial result
+//   N=2 (2:M): sum consecutive pairs of slot sums per vector
+//   N=M (dense): sum all M slot sums for a single vector
+inline void Datapath(
+    spec::VectorType weight_in[spec::kNumVectorLanes],
+    spec::VectorType input_in,
+    spec::SparseIndexType index_in[spec::kVectorSize],
+    spec::AccumScalarType accum_out[spec::kNumVectorLanes][spec::kSparseM])
+{
+  #pragma hls_unroll yes
+  for (int i = 0; i < spec::kNumVectorLanes; i++) {
+    ProductSumSparse(weight_in[i], input_in, index_in, accum_out[i]);
+  }
+}
 
 #endif

@@ -29,10 +29,17 @@
 #include <connections/marshaller.h>
 
 namespace spec {
- 
+
+  // N:M Sparsity Params:
+  const int kSparseM = 4;
+  const int kSparseIndexWidth = 2;
+  typedef NVUINTW(kSparseIndexWidth) SparseIndexType;
+
   const int kIntWordWidth = 8; 
   const int kVectorSize = 16;
   const int kNumVectorLanes = 16;
+
+  const int kNumSparseGroups = kVectorSize / kSparseM;
 
   const int kAccumScale = 167;
   const int kAccumShift = 11;
