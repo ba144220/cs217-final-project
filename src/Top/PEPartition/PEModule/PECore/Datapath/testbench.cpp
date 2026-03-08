@@ -14,6 +14,9 @@
 #include <stdlib.h>
 #include <time.h>
 #include <algorithm>
+#include <fstream>
+#include <sstream>
+#include <string>
 #include <systemc.h>
 #include <mc_scverify.h>
 #include <match_scverify.h>
@@ -82,6 +85,94 @@ static void interleave(
 }
 
 CCS_MAIN(int argc, char *argv[]) {
+  const bool file_mode = (argc >= 3);
+  const char* input_path  = file_mode ? argv[1] : nullptr;
+  const char* output_path = file_mode ? argv[2] : nullptr;
+
+  if (file_mode) {
+    std::ifstream in(input_path);
+    if (!in) {
+      cout << "ERROR: Cannot open input file " << input_path << endl;
+      CCS_RETURN(1);
+    }
+    std::ofstream out(output_path);
+    if (!out) {
+      cout << "ERROR: Cannot open output file " << output_path << endl;
+      CCS_RETURN(1);
+    }
+
+    int M_cols, file_sparse_m;
+    in >> M_cols >> file_sparse_m;
+    if (file_sparse_m != M) {
+      cout << "ERROR: File SPARSE_M=" << file_sparse_m << " does not match binary M=" << M << endl;
+      CCS_RETURN(1);
+    }
+
+    int sparse_n_values[16];
+    int num_n_values = 0;
+    for (int n = 1; n <= M; n *= 2)
+      sparse_n_values[num_n_values++] = n;
+
+    spec::VectorType dp_weight[L];
+    long long ref_weight[L][V];
+    for (int i = 0; i < L; i++) {
+      for (int j = 0; j < V; j++) {
+        int val;
+        in >> val;
+        dp_weight[i][j] = (spec::ScalarType)(val & 0xFF);
+        ref_weight[i][j] = (long long)dp_weight[i][j];
+      }
+    }
+
+    // Same Y=WX for all N; number of passes: 4:4 -> 4 passes, 2:4 -> 2, 1:4 -> 1
+    for (int ni = 0; ni < num_n_values; ni++) {
+      int N = sparse_n_values[ni];
+      int num_vectors = M / N;
+      int num_runs = M_cols / num_vectors;
+
+      for (int run = 0; run < num_runs; run++) {
+        spec::VectorType dp_input;
+        spec::SparseIndexType dp_index[V];
+        for (int j = 0; j < V; j++) {
+          int v;
+          in >> v;
+          dp_input[j] = (spec::ScalarType)(v & 0xFF);
+        }
+        for (int j = 0; j < V; j++) {
+          int idx;
+          in >> idx;
+          dp_index[j] = (spec::SparseIndexType)idx;
+        }
+
+        spec::AccumScalarType dp_output[L][M];
+        CCS_DESIGN(Datapath)(dp_weight, dp_input, dp_index, dp_output);
+
+        long long dut_combined[M][L];
+        for (int v = 0; v < num_vectors; v++) {
+          for (int i = 0; i < L; i++) {
+            long long sum = 0;
+            for (int s = v * N; s < (v + 1) * N; s++) {
+              sum += (long long)dp_output[i][s];
+            }
+            dut_combined[v][i] = sum;
+          }
+        }
+
+        for (int i = 0; i < L; i++) {
+          for (int v = 0; v < num_vectors; v++) {
+            if (v > 0) out << " ";
+            out << dut_combined[v][i];
+          }
+          out << "\n";
+        }
+      }
+    }
+    out.close();
+    in.close();
+    cout << "Wrote " << output_path << endl;
+    CCS_RETURN(0);
+  }
+
   nvhls::set_random_seed();
   srand(time(NULL));
 
