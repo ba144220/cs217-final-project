@@ -63,6 +63,7 @@ public:
     IDLE,   // wait for start signal
     PRE,    // pre-computation setup
     MAC,    // MAC computation
+    MAC_DRAIN, // drain the MAC pipeline
     SCALE,  // scaling computation
     OUT     // output results
   };
@@ -177,6 +178,13 @@ public:
   spec::PE::Index::WordType index_port_read_out[spec::PE::Index::kNumReadPorts];
   bool index_port_read_out_valid[spec::PE::Index::kNumReadPorts];
 
+  // Registered SRAM read outputs — breaks the combinational feedback path
+  // by decoupling RunMac from the current iteration's BufferAccess.
+  // RunMac reads from these; they are updated after RunMac each iteration.
+  spec::PE::Weight::WordType reg_weight_read_out[spec::PE::Weight::kNumReadPorts];
+  spec::PE::Input::WordType  reg_input_read_out[spec::PE::Input::kNumReadPorts];
+  spec::PE::Index::WordType  reg_index_read_out[spec::PE::Index::kNumReadPorts];
+
   // Constructor
   PECore(sc_module_name nm) :
       match::Module(nm),
@@ -208,7 +216,19 @@ public:
     }
     pe_config.Reset(); // reset PE configuration registers
     ResetAccum();      // reset accumulator registers
-    ResetPorts();      // reset input/output ports 
+    ResetPorts();      // reset input/output ports
+#pragma hls_unroll yes
+    for (unsigned i = 0; i < spec::PE::Weight::kNumReadPorts; i++) {
+      reg_weight_read_out[i] = 0;
+    }
+#pragma hls_unroll yes
+    for (unsigned i = 0; i < spec::PE::Input::kNumReadPorts; i++) {
+      reg_input_read_out[i] = 0;
+    }
+#pragma hls_unroll yes
+    for (unsigned i = 0; i < spec::PE::Index::kNumReadPorts; i++) {
+      reg_index_read_out[i] = 0;
+    }
   } // Reset
 
   // Reset input/output ports
@@ -457,11 +477,49 @@ public:
     }
     case PRE:
     {
-      break;
+      // if next state is mac, prefetch data
+      NVUINT4 m_index = pe_config.ManagerIndex();
+      if (!(pe_manager[m_index].zero_active && pe_config.is_zero_first))
+      {
+        spec::PE::Weight::Address weight_base;      
+        weight_base = pe_manager[m_index].GetWeightAddr(pe_config.InputIndex(), pe_config.OutputIndex(), 0);
+#pragma hls_unroll yes
+        for (int i = 0; i < spec::kNumVectorLanes; i++)
+        {
+          weight_read_addrs[i] = weight_base + i;
+          weight_read_req_valid[i] = 1;
+          weight_read_ready[i] = 1;
+        }
+
+        // set index SRAM read if sparse
+        if (pe_config.is_sparse){
+          spec::PE::Index::Address index_base;      
+          index_base = pe_manager[m_index].GetIndexAddr(pe_config.InputIndex(), pe_config.OutputIndex(), 0);
+#pragma hls_unroll yes
+          for (int i = 0; i < spec::kNumVectorLanes; i++)
+          {
+            index_read_addrs[i] = index_base + i;
+            index_read_req_valid[i] = 1;
+            index_read_ready[i] = 1;
+          }
+        }
+      
+        // set input SRAM read
+        input_read_ready[0] = 1;
+        input_read_addrs[0] = pe_manager[m_index].GetInputAddr(pe_config.InputIndex());
+        input_read_req_valid[0] = 1;
+
+
+        // DEBUG
+        CDCOUT(sc_time_stamp() <<  " [SRAM-REQ] Addr: " << hex << weight_base << dec << endl, kDebugLevel);
+        
+        break;
+      }
     }
     case MAC:
     {
       NVUINT4 m_index = pe_config.ManagerIndex();
+
       // Do MAC (Datapath)
       // set weight SRAM read
       spec::PE::Weight::Address weight_base;      
@@ -492,10 +550,14 @@ public:
       input_read_addrs[0] = pe_manager[m_index].GetInputAddr(pe_config.InputIndex());
       input_read_req_valid[0] = 1;
 
-
       // DEBUG
       CDCOUT(sc_time_stamp() <<  " [SRAM-REQ] Addr: " << hex << weight_base << dec << endl, kDebugLevel);
 
+      break;
+    }
+
+    case MAC_DRAIN:
+    {
       break;
     }
 
@@ -552,17 +614,33 @@ public:
         index_port_read_out_valid);
   }
 
+  void UpdateSRAMRegisters()
+  {
+#pragma hls_unroll yes
+    for (unsigned i = 0; i < spec::PE::Weight::kNumReadPorts; i++) {
+      reg_weight_read_out[i] = weight_port_read_out[i];
+    }
+#pragma hls_unroll yes
+    for (unsigned i = 0; i < spec::PE::Input::kNumReadPorts; i++) {
+      reg_input_read_out[i] = input_port_read_out[i];
+    }
+#pragma hls_unroll yes
+    for (unsigned i = 0; i < spec::PE::Index::kNumReadPorts; i++) {
+      reg_index_read_out[i] = index_port_read_out[i];
+    }
+  }
+
   void RunMac()
   {
-    if (state == MAC)
+    if (state == MAC || state == MAC_DRAIN)
     {
       // DEBUG
       CDCOUT(sc_time_stamp() <<  " [MAC-CHECK] Valid: " << weight_port_read_out_valid[0] 
-             << " Weights: " << hex << weight_port_read_out[0] << dec << endl, kDebugLevel);
+             << " Weights: " << hex << reg_weight_read_out[0] << dec << endl, kDebugLevel);
       CDCOUT(sc_time_stamp() <<  " [MAC-CHECK] Valid: " << input_port_read_out_valid[0] 
-             << " Input: " << hex << input_port_read_out[0] << dec << endl, kDebugLevel);
+             << " Input: " << hex << reg_input_read_out[0] << dec << endl, kDebugLevel);
       CDCOUT(sc_time_stamp() <<  " [MAC-CHECK] Valid: " << index_port_read_out_valid[0] 
-             << " Index: " << hex << index_port_read_out[0] << dec << endl, kDebugLevel);
+             << " Index: " << hex << reg_index_read_out[0] << dec << endl, kDebugLevel);
 
       spec::VectorType dp_in0[spec::kNumVectorLanes]; // weight lanes
       spec::VectorType dp_in1; // input vector
@@ -572,20 +650,16 @@ public:
 #pragma hls_unroll yes
         for (int i = 0; i < spec::kNumVectorLanes; i++)
         {
-          dp_in0[i] = weight_port_read_out[i];
-          //cout << "PECore: " << name() << " MAC dp_in0[" << i << "] = " << dp_in0[i] << endl;
+          dp_in0[i] = reg_weight_read_out[i];
         }
 #pragma hls_unroll yes
         for (int i = 0; i < spec::kNumVectorLanes; i++)
         {
-          index[i] = index_port_read_out[i];
-          //cout << "PECore: " << name() << " MAC index[" << i << "] = " << index[i] << endl;
+          index[i] = reg_index_read_out[i];
         }
       
-      dp_in1 = input_port_read_out[0];
-      // cout << "PECore: " << name() << " MAC dp_in1 = " << dp_in1 << endl;
+      dp_in1 = reg_input_read_out[0];
 
-      // TODO: make special opcode for sparse mac
       Datapath(dp_in0, dp_in1, index, dp_out, pe_config.is_sparse);
 
 #pragma hls_unroll yes
@@ -707,7 +781,17 @@ public:
       }
       else
       {
-        next_state = MAC;
+        NVUINT4 m_index = pe_config.ManagerIndex();
+        bool is_input_end = 0;
+        pe_config.UpdateInputCounter(pe_manager[m_index].num_input, is_input_end);
+
+        if (is_input_end)
+        {
+          next_state = MAC_DRAIN;
+        } else
+        {
+          next_state = MAC;
+        }
       }
       break;
     }
@@ -722,12 +806,18 @@ public:
       pe_config.UpdateInputCounter(pe_manager[m_index].num_input, is_input_end);
       if (is_input_end)
       {
-        next_state = SCALE;
+        next_state = MAC_DRAIN;
       }
       else
       {
         next_state = MAC;
       }
+      break;
+    }
+
+    case MAC_DRAIN:
+    {
+      next_state = SCALE;
       break;
     }
     case SCALE:
@@ -807,6 +897,7 @@ public:
         RunFSM();
         BufferAccess();
         RunMac();
+        UpdateSRAMRegisters();
         RunScale();
         PushOutput();
         UpdateFSM();
