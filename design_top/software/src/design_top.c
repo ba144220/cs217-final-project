@@ -17,12 +17,13 @@
 // ============================================================================ 
 // This application tests the design_top AXI interface on an AWS F2 instance.
 // It mimics the SystemVerilog testbench (verif/tests/design_top_base_test.sv)
-// to perform basic AXI write and read operations.
+// to run a 2:4 sparse test across 3 phases (sparse_n=4, 2, 1).
 //
 // Test steps:
 //  (a) Initialize FPGA and PCI interface.
-//  (b) Perform a series of AXI write operations.
-//  (c) Perform a series of AXI read operations and verify the data.
+//  (b) Load input vectors and weight rows.
+//  (c) Run 3 compute phases with different sparsity settings.
+//  (d) Verify output results and read performance counters.
 // ============================================================================ 
 
 #include "design_top.h"
@@ -179,90 +180,157 @@ int main(int argc, char** argv) {
   }
   printf("---- System Initialization (bar_handle: %d) ----\n", bar_handle);
 
-  // ========================================================================= 
-  // Test Sequence
-  // ========================================================================= 
-  printf("\n---- Running AXI Write/Read Test ----\n");
+  // =========================================================================
+  // 2:4 Sparse Test — 3 phases: sparse_n=4, sparse_n=2, sparse_n=1
+  // =========================================================================
+  printf("\n---- Running 2:4 Sparse Test ----\n");
 
-  AxiWriteCommand write_commands[] = {
-      {0x33500000, {0x9EE3E635, 0x584169B2, 0xA0A882BF, 0xD4C04352}},
-      {0x34500000, {0x88E1D68C, 0x6BD421D7, 0x5C7F3202, 0xC7427867}},
-      {0x34500010, {0x5EC23966, 0xA174272E, 0x21E7A2FD, 0xD0319B6C}},
-      {0x34500020, {0x178B1B85, 0xA331DDE2, 0xB8E9DD33, 0x5781547C}},
-      {0x34500030, {0x8D22BBEB, 0x4E92D920, 0x04BCB961, 0x4C8C4B83}},
-      {0x34500040, {0xC5BFA479, 0x0DC7A487, 0xA9D9B720, 0x67AD5414}},
-      {0x34500050, {0x4A09CF2D, 0x0292B32C, 0xD70083F7, 0x69AB46F7}},
-      {0x34500060, {0x27208FCB, 0xD103A7F4, 0x9B261E3F, 0x161F6574}},
-      {0x34500070, {0xE1356000, 0xED6A7A4A, 0xB2819ED0, 0xAABCB5EF}},
-      {0x34500080, {0xA9695EE4, 0xC59C9EC4, 0x5D2D4CDA, 0xF6D7D941}},
-      {0x34500090, {0x3E0DFD81, 0x7F151973, 0xF78E9E7F, 0x17899ACB}},
-      {0x345000A0, {0x4E3AD635, 0xACC64781, 0x69A343A4, 0xFCFD96D1}},
-      {0x345000B0, {0x58371BA5, 0x8582459D, 0xE065D484, 0x5C0F148D}},
-      {0x345000C0, {0x1E5515A8, 0xA96684FC, 0xB30AE0F6, 0xCC77DBF7}},
-      {0x345000D0, {0xDF439320, 0xC97FD011, 0x13F2CD9D, 0xC5AA4918}},
-      {0x345000E0, {0x2C4EE908, 0x520BE5B5, 0x72129DD4, 0xB8E6F69A}},
-      {0x345000F0, {0xAE2D9CD6, 0x679295D0, 0xDFD4E551, 0x38B305DE}},
-      {0x34400010, {0x1, 0x101, 0x0, 0x0}},
-      {0x34400020, {0x100, 0x0, 0x0, 0x0}},
-      {0x34800010, {0x3020001, 0x1, 0x0, 0x0}},
-      {0x34800020, {0x40B030, 0x0, 0x0, 0x0}},
-      {0x33400010, {0x1, 0x0, 0x0, 0x0}},
-      {0x33700010, {0x1, 0x1010100, 0x10001, 0x0}},
-      {0x33000010, {0x0, 0x0, 0x0, 0x0}},
-      {0x33400010, {0x10001, 0x0, 0x0, 0x0}},
-      {0x33500010, {0x761D3767, 0x5D0340C6, 0x3652115C, 0x298E1EFC}},
-      {0x33C00010, {0x101, 0x10000, 0x1, 0x0}},
-      {0x33000020, {0x0, 0x0, 0x0, 0x0}},
-      {0x345000F0, {0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF}},
-      {0x345000F0, {0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF}},
-      {0x345000F0, {0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF}},
-      {0x345000F0, {0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF}},
-      {0x345000F0, {0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF}},
-      {0x345000F0, {0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF}},
-      {0x345000F0, {0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF}},
-      {0x345000F0, {0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF}},
-      {0x345000F0, {0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF}},
-      {0x345000F0, {0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF}},
-  };
+  uint32_t interrupt_cycles = 0;
+  uint32_t compute_cycles = 0;
+  AxiWriteCommand wr;
+  AxiReadCommand rd;
+  AxiWriteCommand deadbeef = {0x33500FF0, {0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF}};
 
-  AxiReadCommand read_commands[] = {
-      {0x33500010, {0}, {0x8000003, 0x1000000, 0x1, 0x0}},
-      {0x33500000, {0}, {0x10101010, 0x10101010, 0x10101010, 0x10101010}},
-      {0x34600000, {0}, {0x9EE3E635, 0x584169B2, 0xA0A882BF, 0xD4C04352}},
-   };
+  // =========================================================================
+  // Load input vectors to GB large buffer (4 slots)
+  // =========================================================================
+  wr = (AxiWriteCommand){0x33500000, {0x761D3767, 0x5D0340C6, 0x3652115C, 0x298E1EFC}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x33500100, {0xD6E7F801, 0x92A3B4C5, 0x5E6F7081, 0x1A2B3C4D}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x33500200, {0xC3D2E1F0, 0x8796A5B4, 0x4B5A6978, 0x0F1E2D3C}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x33500300, {0xABCDEF01, 0x23456789, 0xABCDEF01, 0x12345678}};
+  if (top_write(bar_handle, &wr)) rc = 1;
 
-  int num_write_commands = sizeof(write_commands) / sizeof(AxiWriteCommand);
-  for (int i = 0; i < num_write_commands; i++) {
-      if (top_write(bar_handle, &write_commands[i])) {
-          rc = 1;
-      }
-      usleep(10);
+  // =========================================================================
+  // Load 16 weight rows to PE weight memory
+  // =========================================================================
+  wr = (AxiWriteCommand){0x34500000, {0x88E1D68C, 0x6BD421D7, 0x5C7F3202, 0xC7427867}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x34500010, {0x5EC23966, 0xA174272E, 0x21E7A2FD, 0xD0319B6C}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x34500020, {0x178B1B85, 0xA331DDE2, 0xB8E9DD33, 0x5781547C}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x34500030, {0x8D22BBEB, 0x4E92D920, 0x04BCB961, 0x4C8C4B83}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x34500040, {0xC5BFA479, 0x0DC7A487, 0xA9D9B720, 0x67AD5414}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x34500050, {0x4A09CF2D, 0x0292B32C, 0xD70083F7, 0x69AB46F7}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x34500060, {0x27208FCB, 0xD103A7F4, 0x9B261E3F, 0x161F6574}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x34500070, {0xE1356000, 0xED6A7A4A, 0xB2819ED0, 0xAABCB5EF}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x34500080, {0xA9695EE4, 0xC59C9EC4, 0x5D2D4CDA, 0xF6D7D941}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x34500090, {0x3E0DFD81, 0x7F151973, 0xF78E9E7F, 0x17899ACB}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x345000A0, {0x4E3AD635, 0xACC64781, 0x69A343A4, 0xFCFD96D1}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x345000B0, {0x58371BA5, 0x8582459D, 0xE065D484, 0x5C0F148D}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x345000C0, {0x1E5515A8, 0xA96684FC, 0xB30AE0F6, 0xCC77DBF7}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x345000D0, {0xDF439320, 0xC97FD011, 0x13F2CD9D, 0xC5AA4918}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x345000E0, {0x2C4EE908, 0x520BE5B5, 0x72129DD4, 0xB8E6F69A}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x345000F0, {0xAE2D9CD6, 0x679295D0, 0xDFD4E551, 0x38B305DE}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+
+  // =========================================================================
+  // Phase 1: sparse_n = 4 (1 output vector)
+  // =========================================================================
+  printf("\n--- Phase 1: sparse_n=4 ---\n");
+  wr = (AxiWriteCommand){0x33400010, {0x00000001, 0x00400001, 0x0, 0x0}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x34400020, {0x100, 0x0, 0x0, 0x0}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x34800020, {0x4030, 0x0, 0x0, 0x0}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x34400010, {0x00000001, 0x00040101, 0x0, 0x0}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x34800010, {0x02000001, 0x00000001, 0x0, 0x0}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x33700010, {0x00000001, 0x01010100, 0x00010001, 0x00000004}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x33000010, {0x0, 0x0, 0x0, 0x0}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  for (int i = 0; i < 20; i++) {
+      if (top_write(bar_handle, &deadbeef)) rc = 1;
   }
 
-  int num_read_commands = sizeof(read_commands) / sizeof(AxiReadCommand);
-  for (int i = 0; i < num_read_commands; i++) {
-      if (top_read(bar_handle, &read_commands[i])) {
-          rc = 1;
-      }
-      usleep(10);
+  if (ocl_rd32(bar_handle, ADDR_TOP_COMPUTE, &compute_cycles)) rc = 1;
+  printf("Phase 1 compute cycles = %u\n", compute_cycles);
+
+  printf("\n--- Verifying Phase 1 (1 output) ---\n");
+  rd = (AxiReadCommand){0x33500400, {0}, {0x353c3035, 0x46363833, 0x32443b44, 0x4c3e3149}};
+  if (top_read(bar_handle, &rd)) rc = 1;
+
+  // =========================================================================
+  // Phase 2: sparse_n = 2 (2 output vectors)
+  // =========================================================================
+  printf("\n--- Phase 2: sparse_n=2 ---\n");
+  wr = (AxiWriteCommand){0x34400010, {0x00000001, 0x00020101, 0x0, 0x0}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x34800010, {0x02000001, 0x00000002, 0x0, 0x0}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x33700010, {0x00000001, 0x01010100, 0x00010001, 0x00000002}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x33000010, {0x0, 0x0, 0x0, 0x0}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  for (int i = 0; i < 20; i++) {
+      if (top_write(bar_handle, &deadbeef)) rc = 1;
   }
+
+  if (ocl_rd32(bar_handle, ADDR_TOP_COMPUTE, &compute_cycles)) rc = 1;
+  printf("Phase 2 compute cycles = %u\n", compute_cycles);
+
+  printf("\n--- Verifying Phase 2 (2 outputs) ---\n");
+  rd = (AxiReadCommand){0x33500400, {0}, {0x2a302729, 0x392b2a24, 0x29372f37, 0x402d253c}};
+  if (top_read(bar_handle, &rd)) rc = 1;
+  rd = (AxiReadCommand){0x33500500, {0}, {0x2f362e38, 0x2f2f3437, 0x25323036, 0x36472d3c}};
+  if (top_read(bar_handle, &rd)) rc = 1;
+
+  // =========================================================================
+  // Phase 3: sparse_n = 1 (4 output vectors)
+  // =========================================================================
+  printf("\n--- Phase 3: sparse_n=1 ---\n");
+  wr = (AxiWriteCommand){0x34400010, {0x00000001, 0x00010101, 0x0, 0x0}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x34800010, {0x02000001, 0x00000004, 0x0, 0x0}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x33700010, {0x00000001, 0x01010100, 0x00010001, 0x00000001}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  wr = (AxiWriteCommand){0x33000010, {0x0, 0x0, 0x0, 0x0}};
+  if (top_write(bar_handle, &wr)) rc = 1;
+  for (int i = 0; i < 150; i++) {
+      if (top_write(bar_handle, &deadbeef)) rc = 1;
+  }
+
+  if (ocl_rd32(bar_handle, ADDR_TOP_COMPUTE, &compute_cycles)) rc = 1;
+  printf("Phase 3 compute cycles = %u\n", compute_cycles);
+
+  printf("\n--- Verifying Phase 3 (4 outputs) ---\n");
+  rd = (AxiReadCommand){0x33500400, {0}, {0x151b171b, 0x261c2112, 0x1c211e1e, 0x2820102c}};
+  if (top_read(bar_handle, &rd)) rc = 1;
+  rd = (AxiReadCommand){0x33500500, {0}, {0x18151421, 0x1b202317, 0x1525251e, 0x222a1422}};
+  if (top_read(bar_handle, &rd)) rc = 1;
+  rd = (AxiReadCommand){0x33500600, {0}, {0x1a1b1619, 0x11221413, 0x1d161926, 0x24160a29}};
+  if (top_read(bar_handle, &rd)) rc = 1;
+  rd = (AxiReadCommand){0x33500700, {0}, {0x23211721, 0x201c2521, 0x1e232c18, 0x2f2b1c27}};
+  if (top_read(bar_handle, &rd)) rc = 1;
+
+  printf("\n--- Verifying input preserved ---\n");
+  rd = (AxiReadCommand){0x33500000, {0}, {0x761D3767, 0x5D0340C6, 0x3652115C, 0x298E1EFC}};
+  if (top_read(bar_handle, &rd)) rc = 1;
 
   // =========================================================================
   // Read Performance Counters
   // =========================================================================
-  uint32_t interrupt_cycles = 0;
-  uint32_t compute_cycles = 0;
-
-  printf("\n---- Reading Performance Counters ----\n");
-  if (ocl_rd32(bar_handle, ADDR_TOP_INTERRUPT, &interrupt_cycles)) {
-      rc = 1;
-  }
-  if (ocl_rd32(bar_handle, ADDR_TOP_COMPUTE, &compute_cycles)) {
-      rc = 1;
-  }
-
-  printf("Interrupt cycles       = %u\n", interrupt_cycles);
-  printf("Compute cycles         = %u\n", compute_cycles);
+  if (ocl_rd32(bar_handle, ADDR_TOP_INTERRUPT, &interrupt_cycles)) rc = 1;
+  printf("\nInterrupt cycles       = %u\n", interrupt_cycles);
 
   if (interrupt_cycles <= 10) {
       fprintf(stderr, "ERROR: Interrupt cycles lesser than expected! Interrupt cycles = %u\n", interrupt_cycles);
