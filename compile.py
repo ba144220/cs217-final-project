@@ -29,18 +29,18 @@ for i in range(0, 32, 2):
                 v_val = V[b*4+j]
                 prod = w_val * v_val
                 acc += prod
-                print(f"# [Py-CALC] OUT[{row_offset}] (Row {actual_row:2d}): 0x{w_val:03X} * 0x{v_val:03X} = 0x{prod:05X}")
+                # print(f"# [Py-CALC] OUT[{row_offset}] (Row {actual_row:2d}): 0x{w_val:03X} * 0x{v_val:03X} = 0x{prod:05X}")
         
         golden.append(acc)
-        print(f"# [Py-CALC] SUM[{row_offset}] : 0x{acc:05X}\n#")
+        # print(f"# [Py-CALC] SUM[{row_offset}] : 0x{acc:05X}\n#")
             
     # Reverse w_row so index 0 is at the LSB to match hardware AXI packing
     w_hex = bytes(w_row[::-1]).hex().upper()
     idx_hex = sum(v << (j*2) for j, v in enumerate(i_row))
     
     # Print Weights and Indices
-    # print(f"2,W,0x{0x500000 + (i//2)*0x10:X},0x{w_hex},0")
-    # print(f"2,W,0x{0x700000 + (i//2)*0x10:X},0x{idx_hex:08X},0")
+    print(f"2,W,0x{0x500000 + (i//2)*0x10:X},0x{w_hex},0")
+    print(f"2,W,0x{0x700000 + (i//2)*0x10:X},0x{idx_hex:08X},0")
 
 # Reverse V so index 0 is at the LSB, then print dense input vector
 v_hex = bytes(V[::-1]).hex().upper()
