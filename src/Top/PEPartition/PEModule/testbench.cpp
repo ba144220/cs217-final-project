@@ -26,10 +26,11 @@
 #include <vector>
 #include <string>
 #include <cstdlib>
-#include <math.h> // testbench only
+#include <math.h>
 #include <iomanip>
 #include <iostream>
 #include <fstream>
+#include <algorithm>
 
 #include "Spec.h"
 #include "AxiSpec.h"
@@ -38,8 +39,14 @@
 #define NVHLS_VERIFY_BLOCKS (PEModule)
 #include <nvhls_verify.h>
 
-spec::ActVectorType golden_y;
-sc_event sync_event;
+static const int SPARSE_N = 2;
+static const int M_SP = spec::kSparseM;
+static const int V = spec::kVectorSize;
+static const int L = spec::kNumVectorLanes;
+static const int G = spec::kNumSparseGroups;
+static const int S = M_SP / SPARSE_N;
+
+std::vector<spec::ActVectorType> golden_vectors;
 
 SC_MODULE(Source) {
   sc_in<bool> clk;
@@ -54,18 +61,10 @@ SC_MODULE(Source) {
     async_reset_signal_is(rst, false);
   }
 
-void Tanh_ref(const spec::ActVectorType& in, spec::ActVectorType& out) {
+  void Tanh_ref(const spec::ActVectorType& in, spec::ActVectorType& out) {
     for (int i = 0; i < spec::kNumVectorLanes; i++) {
       float in_float = fixed2float<spec::kActWordWidth, spec::kActNumFrac>(in[i]);
       float out_float = tanh(in_float);
-      out[i] = float2fixed(out_float, spec::kActNumFrac);
-    }
-  }
-
-  void Relu_ref(const spec::ActVectorType& in, spec::ActVectorType& out) {
-    for (int i = 0; i < spec::kNumVectorLanes; i++) {
-      float in_float = fixed2float<spec::kActWordWidth, spec::kActNumFrac>(in[i]);
-      float out_float = (in_float > 0) ? in_float : 0;
       out[i] = float2fixed(out_float, spec::kActNumFrac);
     }
   }
@@ -74,114 +73,158 @@ void Tanh_ref(const spec::ActVectorType& in, spec::ActVectorType& out) {
     return in * (1 << frac_bits);
   }
 
-  void Silu_ref(const spec::ActVectorType& in, spec::ActVectorType& out) {
-    for (int i = 0; i < spec::kNumVectorLanes; i++) {
-      float in_float = fixed2float<spec::kActWordWidth, spec::kActNumFrac>(in[i]);
-      float out_float = in_float * sigmoid(in_float);
-      out[i] = float2fixed(out_float, spec::kActNumFrac);
-    }
-  }
-
-  void Gelu_ref(const spec::ActVectorType& in, spec::ActVectorType& out) {
-    for (int i = 0; i < spec::kNumVectorLanes; i++) {
-      float in_float = fixed2float<spec::kActWordWidth, spec::kActNumFrac>(in[i]);
-      float out_float = 0.5 * in_float * (1 + tanh(sqrt(2/M_PI) * (in_float + 0.044715 * pow(in_float, 3))));
-      out[i] = float2fixed(out_float, spec::kActNumFrac);
-    }
-  }
-
   void run() {
     start.Reset();
     input_port.Reset();
     rva_in.Reset();
     wait();
 
-    // Generate random data
-    std::vector<std::vector<int>> W(spec::kNumVectorLanes, std::vector<int>(spec::kNumVectorLanes));
-    std::vector<int> x(spec::kNumVectorLanes);
-
-    for (int i = 0; i < spec::kNumVectorLanes; ++i) {
-      for (int j = 0; j < spec::kNumVectorLanes; ++j) {
+    // ---- Generate random weights W[L][V] ----
+    std::vector<std::vector<int>> W(L, std::vector<int>(V));
+    for (int i = 0; i < L; i++)
+      for (int j = 0; j < V; j++)
         W[i][j] = nvhls::get_rand<spec::kIntWordWidth>();
+
+    // ---- Generate S=2 random input vectors and prune to top-2 per M-group ----
+    long long raw_act[S][V];
+    for (int v = 0; v < S; v++)
+      for (int j = 0; j < V; j++)
+        raw_act[v][j] = (long long)nvhls::get_rand<spec::kIntWordWidth>();
+
+    long long sel_vals[S][G][SPARSE_N];
+    int       sel_idxs[S][G][SPARSE_N];
+    for (int v = 0; v < S; v++) {
+      for (int g = 0; g < G; g++) {
+        struct Elem { long long val; int idx; } elems[M_SP];
+        for (int k = 0; k < M_SP; k++) {
+          elems[k].val = raw_act[v][g * M_SP + k];
+          elems[k].idx = k;
+        }
+        for (int a = 0; a < M_SP; a++)
+          for (int b = a + 1; b < M_SP; b++)
+            if (elems[b].val > elems[a].val)
+              std::swap(elems[a], elems[b]);
+        for (int k = 0; k < SPARSE_N; k++) {
+          sel_vals[v][g][k] = elems[k].val;
+          sel_idxs[v][g][k] = elems[k].idx;
+        }
       }
-      x[i] = nvhls::get_rand<spec::kIntWordWidth>();
     }
 
-    // Golden model: y = tanh(W*x)
-    std::vector<int> Wx = MatrixVectorMul(W, x);
-    spec::ActVectorType ActUnitInput = 0;
+    // ---- Interleave into one input vector + index array ----
+    long long interleaved_val[V] = {};
+    int       interleaved_idx[V] = {};
+    for (int g = 0; g < G; g++)
+      for (int v = 0; v < S; v++)
+        for (int k = 0; k < SPARSE_N; k++) {
+          int pos = g * M_SP + v * SPARSE_N + k;
+          interleaved_val[pos] = sel_vals[v][g][k];
+          interleaved_idx[pos] = sel_idxs[v][g][k];
+        }
 
-    for (int i = 0; i < spec::kNumVectorLanes; ++i) {
-        ActUnitInput[i] = int(Wx[i]/12.25);
+    // ---- Pack input into VectorType ----
+    spec::VectorType input_vec;
+    for (int j = 0; j < V; j++)
+      input_vec[j] = (spec::ScalarType)interleaved_val[j];
+
+    // ---- Pack sparse indices ----
+    NVUINTW(spec::kSparseIndexArrayWidth) packed_indices = 0;
+    for (int j = 0; j < V; j++) {
+      NVUINTW(spec::kSparseIndexWidth) idx = interleaved_idx[j];
+      packed_indices.set_slc(j * spec::kSparseIndexWidth, idx);
+    }
+
+    // ---- Golden model: sparse MAC + scale + clamp + tanh ----
+    for (int v = 0; v < S; v++) {
+      spec::ActVectorType ActUnitInput;
+      for (int i = 0; i < L; i++) {
+        long long combined = 0;
+        for (int s = v * SPARSE_N; s < (v + 1) * SPARSE_N; s++) {
+          for (int g = 0; g < G; g++) {
+            int pos   = g * M_SP + s;
+            int w_pos = g * M_SP + interleaved_idx[pos];
+            combined += interleaved_val[pos] * (long long)W[i][w_pos];
+          }
+        }
+        long long scaled = (combined * (long long)spec::kAccumScale) >> spec::kAccumShift;
+        if (scaled > spec::kActWordMax) scaled = spec::kActWordMax;
+        else if (scaled < spec::kActWordMin) scaled = spec::kActWordMin;
+        ActUnitInput[i] = (spec::ActScalarType)scaled;
       }
+      spec::ActVectorType golden_v;
+      Tanh_ref(ActUnitInput, golden_v);
+      golden_vectors.push_back(golden_v);
+    }
 
-    Tanh_ref(ActUnitInput, golden_y);
-
+    // ---- AXI writes to configure and load data ----
     spec::Axi::SubordinateToRVA::Write rva_in_src;
 
-    // 1. PEConfig: 
+    // PEConfig: is_valid=1, num_manager=1, num_output=1, sparse_n=2
     rva_in_src.rw = 1;
-    rva_in_src.data = set_bytes<8>("00_00_01_01_00_00_00_01");
+    rva_in_src.data = set_bytes<8>("00_02_01_01_00_00_00_01");
     rva_in_src.addr = set_bytes<3>("40_00_10");
-    cout << "    WRITE PEConfig: " << std::hex << rva_in_src.data << " @ " << rva_in_src.addr << endl;
+    cout << "    WRITE PEConfig: " << hex << rva_in_src.data << " @ " << rva_in_src.addr << endl;
     rva_in.Push(rva_in_src);
     wait();
 
-    // 2. PEManager 0:
+    // PEManager 0: num_input=1
     rva_in_src.rw = 1;
     rva_in_src.data = set_bytes<8>("00_00_00_00_00_00_01_00");
     rva_in_src.addr = set_bytes<3>("40_00_20");
-    cout << "    WRITE PEManager: " << std::hex << rva_in_src.data << " @ " << rva_in_src.addr << endl;
+    cout << "    WRITE PEManager: " << hex << rva_in_src.data << " @ " << rva_in_src.addr << endl;
     rva_in.Push(rva_in_src);
     wait();
 
-    // 3. Load Weights (W)
-    for (int i = 0; i < spec::kNumVectorLanes; i++) { // For each row of W
+    // Load Weights
+    for (int i = 0; i < L; i++) {
       spec::VectorType weight_vec;
-      for (int j = 0; j < spec::kNumVectorLanes; j++) {
+      for (int j = 0; j < V; j++)
         weight_vec[j] = W[i][j];
-      }
       rva_in_src.rw = 1;
       rva_in_src.data = weight_vec.to_rawbits();
       rva_in_src.addr = 0x500000 + i * 16;
-      cout << "    WRITE Weight: " << std::hex << rva_in_src.data << " @ " << rva_in_src.addr << endl;
       rva_in.Push(rva_in_src);
       wait();
     }
-    
-    // 4. Load Input (x)
-    spec::VectorType input_vec;
-    for (int i = 0; i < spec::kNumVectorLanes; i++) {
-        input_vec[i] = x[i];
-    }
+
+    // Load Input
     rva_in_src.rw = 1;
     rva_in_src.data = input_vec.to_rawbits();
-    rva_in_src.addr = 0x600000 + 0;
-    cout << "    WRITE Input: " << std::hex << rva_in_src.data << " @ " << rva_in_src.addr << endl;
+    rva_in_src.addr = 0x600000;
+    cout << "    WRITE Input: " << hex << rva_in_src.data << " @ " << rva_in_src.addr << endl;
     rva_in.Push(rva_in_src);
     wait();
 
-    // 6. ActUnit Config: 0x01
+    // Load Sparse Indices
     rva_in_src.rw = 1;
-    rva_in_src.data = set_bytes<16>("00_00_00_00_00_00_00_00_00_00_00_01_03_02_00_01");
-    rva_in_src.addr = set_bytes<3>("80_00_10");
-    cout << "    WRITE ActUnit Config: " << std::hex << rva_in_src.data << " @ " << rva_in_src.addr << endl;
+    rva_in_src.data = 0;
+    rva_in_src.data.set_slc(0, packed_indices);
+    rva_in_src.addr = (0x7u << 20) | (0u << 4);
+    cout << "    WRITE Indices: " << hex << rva_in_src.data << " @ " << rva_in_src.addr << endl;
     rva_in.Push(rva_in_src);
     wait();
 
-    // 7. ActUnit Instructions: INPE, TANH, OUTGB
+    // ActUnit Config: is_valid=1, num_inst=3, num_output=S (2 sparse outputs)
+    rva_in_src.rw = 1;
+    rva_in_src.data = set_bytes<16>("00_00_00_00_00_00_00_00_00_00_00_02_03_02_00_01");
+    rva_in_src.addr = set_bytes<3>("80_00_10");
+    cout << "    WRITE ActUnit Config: " << hex << rva_in_src.data << " @ " << rva_in_src.addr << endl;
+    rva_in.Push(rva_in_src);
+    wait();
+
+    // ActUnit Instructions: INPE(0x30), TANH(0xB0), OUTGB(0x40)
     rva_in_src.rw = 1;
     rva_in_src.data = set_bytes<16>("00_00_00_00_00_00_00_00_00_00_00_00_00_40_B0_30");
     rva_in_src.addr = set_bytes<3>("80_00_20");
-    cout << "    WRITE ActUnit Instructions: " << std::hex << rva_in_src.data << " @ " << rva_in_src.addr << endl;
+    cout << "    WRITE ActUnit Instructions: " << hex << rva_in_src.data << " @ " << rva_in_src.addr << endl;
     rva_in.Push(rva_in_src);
     wait();
 
-    // 8. Start
+    // Start
     rva_in_src.rw = 1;
     rva_in_src.data = 0;
     rva_in_src.addr = set_bytes<3>("00_00_00");
-    cout << "    WRITE Start write:" << std::hex << rva_in_src.data << " @ " << rva_in_src.addr << endl;
+    cout << "    WRITE Start" << endl;
     rva_in.Push(rva_in_src);
     wait();
   }
@@ -194,13 +237,11 @@ SC_MODULE(Dest) {
   Connections::In<spec::StreamType> output_port;
   Connections::In<bool> done;
 
-  spec::StreamType dut_output;
-  spec::StreamType output_port_dest;
-  spec::StreamType output_check;
-  bool dut_output_popped = false;
-  bool done_signal_received = false;
+  std::vector<spec::StreamType> captured_outputs;
+  bool done_signal_received;
 
   SC_CTOR(Dest) {
+    done_signal_received = false;
     SC_THREAD(PopDone);
     sensitive << clk.pos();
     async_reset_signal_is(rst, false);
@@ -219,23 +260,22 @@ SC_MODULE(Dest) {
     rva_out.Reset();
     wait();
     while(1) {
-        spec::Axi::SubordinateToRVA::Read rva_out_dest;
-        if (rva_out.PopNB(rva_out_dest)) {
-            cout << sc_time_stamp() << " Dest: Received AXI read response." << endl;
-        }
-        wait();
+      spec::Axi::SubordinateToRVA::Read rva_out_dest;
+      if (rva_out.PopNB(rva_out_dest)) {
+        cout << sc_time_stamp() << " Dest: Received AXI read response." << endl;
+      }
+      wait();
     }
   }
 
   void PopOutport() {
     output_port.Reset();
     wait();
-
     while (1) {
+      spec::StreamType output_port_dest;
       if (output_port.PopNB(output_port_dest)) {
-        cout << sc_time_stamp() << " Dest: Received output port data:" << output_port_dest.data << endl;
-        output_check = output_port_dest;
-        dut_output_popped = true;
+        cout << sc_time_stamp() << " Dest: Received output vector " << captured_outputs.size() << endl;
+        captured_outputs.push_back(output_port_dest);
       }
       wait();
     }
@@ -256,51 +296,45 @@ SC_MODULE(Dest) {
   }
 
   void OutputCompare() {
-    double max_diff = 0.0;
-    double diff = 0.0;
-    double percent_diff = 0.0;
-    double accumulated_percent_diff = 0.0;
     while (1) {
       wait();
-      if (dut_output_popped && done_signal_received) {
-        cout << "Starting comparison with golden model" << endl;
+      if (done_signal_received && captured_outputs.size() >= golden_vectors.size()) {
+        cout << endl << "===== Comparing " << golden_vectors.size() << " sparse output vectors =====" << endl;
+        bool all_passed = true;
+        double overall_max_diff = 0.0;
 
+        for (size_t v = 0; v < golden_vectors.size(); v++) {
+          cout << "--- Output vector " << v << " ---" << endl;
           bool passed = true;
-          
-          for (size_t i = 0; i < spec::kNumVectorLanes; ++i) {              
-              float dut_output_float = fixed2float<spec::kIntWordWidth, spec::Act::kActOutNumFrac>(output_check.data[i]);
-              float golden_y_float = fixed2float<spec::kActWordWidth, spec::kActNumFrac>(golden_y[i]);
-              
-              diff = std::abs(dut_output_float - golden_y_float);
-              percent_diff = diff * 100 / (std::abs(golden_y[i]));
-              accumulated_percent_diff = accumulated_percent_diff + percent_diff;
-              cout << " Dut output, golden output and percentage difference: " << dut_output_float << " " << golden_y_float << " " << percent_diff << "%" << endl;
-              if (diff > max_diff) max_diff = diff;
-              if (diff > 1e-1) { // Looser tolerance for basic test
-                  cout << "MISMATCH at index " << i << ": DUT=" << dut_output_float << ", Golden=" << golden_y_float << endl;
-                  passed = false;
-              }
+          for (int i = 0; i < spec::kNumVectorLanes; i++) {
+            float dut_float = fixed2float<spec::kIntWordWidth, spec::Act::kActOutNumFrac>(captured_outputs[v].data[i]);
+            float golden_float = fixed2float<spec::kActWordWidth, spec::kActNumFrac>(golden_vectors[v][i]);
+            double diff = std::abs(dut_float - golden_float);
+            double pct = (std::abs(golden_float) > 1e-6) ? diff * 100.0 / std::abs(golden_float) : 0.0;
+            cout << "  lane[" << i << "] DUT=" << dut_float << " Golden=" << golden_float
+                 << " diff=" << pct << "%" << (diff > 1e-1 ? " MISMATCH" : "") << endl;
+            if (diff > overall_max_diff) overall_max_diff = diff;
+            if (diff > 1e-1) {
+              passed = false;
+              all_passed = false;
+            }
           }
-          cout << "Max difference: " << max_diff << endl;
-          //cout << "Percent difference: " << accumulated_percent_diff/dut_output.size() << endl;
-      
+          cout << "  Vector " << v << (passed ? " PASS" : " FAIL") << endl;
+        }
 
-          if (passed) {
-            cout << endl;
-            cout << "Max difference: " << max_diff << " is less than threshold: " << 1e-1 << endl;
-            cout << "TESTBENCH PASSED" << endl;
-          } else {
-            cout << "TESTBENCH FAILED" << endl;
-            SC_REPORT_ERROR("testbench", "TESTBENCH FAILED");
-            sc_stop();
-          }
-          sc_stop();
+        cout << endl << "Max difference: " << overall_max_diff << endl;
+        if (all_passed) {
+          cout << "Max difference " << overall_max_diff << " is less than threshold 0.1" << endl;
+          cout << "TESTBENCH PASSED" << endl;
+        } else {
+          cout << "TESTBENCH FAILED" << endl;
+          SC_REPORT_ERROR("testbench", "TESTBENCH FAILED");
+        }
+        sc_stop();
       }
       wait();
     }
   }
-
-
 };
 
 SC_MODULE(testbench) {
