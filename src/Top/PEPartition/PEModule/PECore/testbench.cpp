@@ -29,6 +29,7 @@
 #include <sstream>
 #include <string>
 #include <cstdlib>
+#include <cstdio>
 #include <math.h>
 #include <queue>
 #include <algorithm>
@@ -41,6 +42,7 @@
 #include <iostream>
 #include <sstream>
 #include <iomanip>
+#include <fstream>
 
 #define NVHLS_VERIFY_BLOCKS (PECore)
 #include <nvhls_verify.h>
@@ -118,6 +120,7 @@ SC_MODULE(Dest)
   std::vector<spec::ActVectorType> expected_act_vectors;
   std::vector<spec::Axi::SubordinateToRVA::Read> dest_vec;
   spec::Axi::SubordinateToRVA::Read rva_out_dest;
+  std::ofstream* output_file = nullptr;  // when set, file mode: write act_port to file
 
   SC_CTOR(Dest)
   {
@@ -125,6 +128,8 @@ SC_MODULE(Dest)
     sensitive << clk.pos();
     async_reset_signal_is(rst, false);
   }
+
+  void set_output_file(std::ofstream* f) { output_file = f; }
 
   void run()
   {
@@ -139,20 +144,32 @@ SC_MODULE(Dest)
     {
       if (act_idx < expected_act_vectors.size() && act_port.PopNB(act_port_reg))
       {
-        std::cout << "--- ActPort output " << act_idx << " ---" << std::endl;
-        bool act_pass = true;
-        for (int j = 0; j < spec::kNumVectorLanes; j++)
+        if (output_file)
         {
-          bool lane_ok = (act_port_reg[j] == expected_act_vectors[act_idx][j]);
-          if (!lane_ok) act_pass = false;
-          std::cout << "  lane[" << j << "] got=" << act_port_reg[j]
-                    << " exp=" << expected_act_vectors[act_idx][j]
-                    << (lane_ok ? " OK" : " MISMATCH") << std::endl;
+          for (int j = 0; j < spec::kNumVectorLanes; j++)
+          {
+            if (j > 0) *output_file << " ";
+            *output_file << (int)act_port_reg[j];
+          }
+          *output_file << std::endl;
         }
-        if (!act_pass) {
-          SC_REPORT_ERROR("Dest", "ActPort output mismatch");
-        } else {
-          std::cout << "  ActPort output " << act_idx << " PASS" << std::endl;
+        else
+        {
+          std::cout << "--- ActPort output " << act_idx << " ---" << std::endl;
+          bool act_pass = true;
+          for (int j = 0; j < spec::kNumVectorLanes; j++)
+          {
+            bool lane_ok = (act_port_reg[j] == expected_act_vectors[act_idx][j]);
+            if (!lane_ok) act_pass = false;
+            std::cout << "  lane[" << j << "] got=" << act_port_reg[j]
+                      << " exp=" << expected_act_vectors[act_idx][j]
+                      << (lane_ok ? " OK" : " MISMATCH") << std::endl;
+          }
+          if (!act_pass) {
+            SC_REPORT_ERROR("Dest", "ActPort output mismatch");
+          } else {
+            std::cout << "  ActPort output " << act_idx << " PASS" << std::endl;
+          }
         }
         act_idx++;
       }
@@ -203,8 +220,9 @@ SC_MODULE(testbench)
   dut;
   Source source;
   Dest dest;
+  std::ofstream file_output;  // kept open for file mode
 
-  testbench(sc_module_name name)
+  testbench(sc_module_name name, const char* input_path = nullptr, const char* output_path = nullptr)
       : sc_module(name),
         clk("clk", 1.0, SC_NS, 0.5, 0, SC_NS, true),
         rst("rst"),
@@ -232,9 +250,141 @@ SC_MODULE(testbench)
     dest.rva_out(rva_out);
     dest.act_port(act_port);
 
-    testset();
+    if (input_path && output_path)
+      testset_from_file(input_path, output_path);
+    else
+      testset();
 
     SC_THREAD(run);
+  }
+
+  void testset_from_file(const char* input_path, const char* output_path)
+  {
+    std::ifstream in(input_path);
+    if (!in) {
+      std::cerr << "ERROR: Cannot open input file " << input_path << std::endl;
+      sc_abort();
+    }
+    file_output.open(output_path);
+    if (!file_output) {
+      std::cerr << "ERROR: Cannot open output file " << output_path << std::endl;
+      sc_abort();
+    }
+    dest.set_output_file(&file_output);
+
+    int sparse_n;
+    in >> sparse_n;
+    if (sparse_n < 1 || sparse_n > M) {
+      std::cerr << "ERROR: sparse_n must be in [1," << M << "]" << std::endl;
+      sc_abort();
+    }
+    const int S = M / sparse_n;
+
+    spec::Axi::SubordinateToRVA::Write rva_write_tmp;
+    spec::Axi::SubordinateToRVA::Read rva_read_tmp;
+
+    NVUINTW(spec::VectorType::width) peconfig_written = 0;
+    NVUINTW(spec::VectorType::width) manager_cfg_written = 0;
+    NVUINTW(spec::VectorType::width) weight_written[L];
+    NVUINTW(spec::VectorType::width) input_written = 0;
+    NVUINTW(V * spec::kSparseIndexWidth) index_written = 0;
+
+    // PEConfig: same layout as testset(), sparse_n in second byte (hex)
+    char peconfig_str[32];
+    snprintf(peconfig_str, sizeof(peconfig_str), "00_%02x_01_01_00_00_00_01", sparse_n);
+    rva_write_tmp.rw = 1;
+    rva_write_tmp.data = set_bytes<8>(std::string(peconfig_str));
+    rva_write_tmp.addr = set_bytes<3>("40_00_10");
+    peconfig_written = rva_write_tmp.data;
+    source.src_vec.push_back(rva_write_tmp);
+
+    // WEIGHT SRAM from file (16 rows x 16 values)
+    for (int i = 0; i < L; i++) {
+      NVUINTW(spec::VectorType::width) packed = 0;
+      for (int j = 0; j < V; j++) {
+        int val;
+        in >> val;
+        packed.set_slc(j * spec::kIntWordWidth, (NVUINTW(spec::kIntWordWidth))(val & 0xFF));
+      }
+      rva_write_tmp.rw = 1;
+      rva_write_tmp.data = packed;
+      rva_write_tmp.addr = (0x5u << 20) | (static_cast<uint32_t>(i) << 4);
+      source.src_vec.push_back(rva_write_tmp);
+      weight_written[i] = rva_write_tmp.data;
+    }
+
+    // One interleaved input vector (V values) and index vector (V values)
+    NVUINTW(spec::VectorType::width) packed_input = 0;
+    for (int j = 0; j < V; j++) {
+      int val;
+      in >> val;
+      packed_input.set_slc(j * spec::kIntWordWidth, (NVUINTW(spec::kIntWordWidth))(val & 0xFF));
+    }
+    NVUINTW(V * spec::kSparseIndexWidth) packed_indices = 0;
+    for (int j = 0; j < V; j++) {
+      int idx;
+      in >> idx;
+      packed_indices.set_slc(j * spec::kSparseIndexWidth, (NVUINTW(spec::kSparseIndexWidth))idx);
+    }
+
+    rva_write_tmp.rw = 1;
+    rva_write_tmp.data = packed_input;
+    rva_write_tmp.addr = set_bytes<3>("60_00_00");
+    input_written = rva_write_tmp.data;
+    source.src_vec.push_back(rva_write_tmp);
+
+    rva_write_tmp.rw = 1;
+    rva_write_tmp.data = 0;
+    rva_write_tmp.data.set_slc(0, packed_indices);
+    rva_write_tmp.addr = (0x7u << 20) | (0u << 4);
+    index_written = packed_indices;
+    source.src_vec.push_back(rva_write_tmp);
+
+    rva_write_tmp.rw = 1;
+    rva_write_tmp.data = set_bytes<8>("00_00_00_00_00_00_01_00");
+    rva_write_tmp.addr = set_bytes<3>("40_00_20");
+    manager_cfg_written = rva_write_tmp.data;
+    source.src_vec.push_back(rva_write_tmp);
+
+    // Dummy expected act vectors so Dest knows how many to expect (S)
+    for (int v = 0; v < S; v++) {
+      spec::ActVectorType dummy;
+      for (int i = 0; i < L; i++) dummy[i] = 0;
+      dest.expected_act_vectors.push_back(dummy);
+    }
+
+    // READs (same as testset())
+    rva_write_tmp.rw = 0;
+    rva_write_tmp.addr = set_bytes<3>("40_00_10");
+    source.src_vec.push_back(rva_write_tmp);
+    rva_read_tmp.data = peconfig_written;
+    dest.dest_vec.push_back(rva_read_tmp);
+
+    for (int i = 0; i < L; i++) {
+      rva_write_tmp.rw = 0;
+      rva_write_tmp.addr = (0x5u << 20) | (static_cast<uint32_t>(i) << 4);
+      source.src_vec.push_back(rva_write_tmp);
+      rva_read_tmp.data = weight_written[i];
+      dest.dest_vec.push_back(rva_read_tmp);
+    }
+
+    rva_write_tmp.rw = 0;
+    rva_write_tmp.addr = set_bytes<3>("60_00_00");
+    source.src_vec.push_back(rva_write_tmp);
+    rva_read_tmp.data = input_written;
+    dest.dest_vec.push_back(rva_read_tmp);
+
+    rva_write_tmp.rw = 0;
+    rva_write_tmp.addr = (0x7u << 20) | (0u << 4);
+    source.src_vec.push_back(rva_write_tmp);
+    rva_read_tmp.data = index_written;
+    dest.dest_vec.push_back(rva_read_tmp);
+
+    rva_write_tmp.rw = 0;
+    rva_write_tmp.addr = set_bytes<3>("40_00_20");
+    source.src_vec.push_back(rva_write_tmp);
+    rva_read_tmp.data = manager_cfg_written;
+    dest.dest_vec.push_back(rva_read_tmp);
   }
 
   // Extract the j-th kIntWordWidth element from a packed VectorType-width value
@@ -451,7 +601,9 @@ int sc_main(int argc, char *argv[])
 {
   nvhls::set_random_seed();
 
-  testbench tb("tb");
+  const char* input_path = (argc >= 3) ? argv[1] : nullptr;
+  const char* output_path = (argc >= 3) ? argv[2] : nullptr;
+  testbench tb("tb", input_path, output_path);
 
   sc_report_handler::set_actions(SC_ERROR, SC_DISPLAY);
 
