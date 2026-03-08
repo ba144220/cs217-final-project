@@ -164,12 +164,18 @@ import tb_type_defines_pkg::*;
       top_read(read_commands[i]);
     end
 
-    // Count Interrupt cycles and read the value
+    // Read performance counters
     ocl_rd32(ADDR_TOP_INTERRUPT, interrupt_cycles);
-    $display("Interrupt cycles = %d", interrupt_cycles);
+    $display("Interrupt cycles       = %0d", interrupt_cycles);
     if (interrupt_cycles <= 10) begin
-      $error(" Interrupt cycles lesser than expected! Interrupt cycles = %d", interrupt_cycles);
+      $error(" Interrupt cycles lesser than expected! Interrupt cycles = %0d", interrupt_cycles);
       test_failed = 1'b1;
+    end
+
+    begin
+      logic [31:0] compute_cycles;
+      ocl_rd32(ADDR_TOP_COMPUTE, compute_cycles);
+      $display("Compute cycles         = %0d", compute_cycles);
     end
 
     #500ns;

@@ -50,6 +50,9 @@
 // Interrupt (Top to Host)
 #define ADDR_TOP_INTERRUPT 0x570 // Read
 
+// Performance Counters (Read-only)
+#define ADDR_TOP_COMPUTE 0x574
+
 // FPGA OCL
 #define WIDTH_AXI 32
 #define ADDR_WIDTH_OCL 16

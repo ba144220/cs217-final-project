@@ -248,15 +248,22 @@ int main(int argc, char** argv) {
   }
 
   // =========================================================================
-  // Read Interrupt Cycles Counter
+  // Read Performance Counters
   // =========================================================================
   uint32_t interrupt_cycles = 0;
-  printf("\n---- Reading Interrupt Cycles Counter ----\n");
+  uint32_t compute_cycles = 0;
+
+  printf("\n---- Reading Performance Counters ----\n");
   if (ocl_rd32(bar_handle, ADDR_TOP_INTERRUPT, &interrupt_cycles)) {
       rc = 1;
   }
-  
-  printf("Interrupt cycles = %u\n", interrupt_cycles);
+  if (ocl_rd32(bar_handle, ADDR_TOP_COMPUTE, &compute_cycles)) {
+      rc = 1;
+  }
+
+  printf("Interrupt cycles       = %u\n", interrupt_cycles);
+  printf("Compute cycles         = %u\n", compute_cycles);
+
   if (interrupt_cycles <= 10) {
       fprintf(stderr, "ERROR: Interrupt cycles lesser than expected! Interrupt cycles = %u\n", interrupt_cycles);
       rc = 1;

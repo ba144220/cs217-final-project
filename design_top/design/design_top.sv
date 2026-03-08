@@ -111,7 +111,6 @@ module design_top
   end*/
 
   // Interrupt cycles counter
-
   logic [31:0] interrupt_cycles;
   counter #(.WIDTH(32)) u_interrupt_cycles_counter (
             .clk (clk_main_a0),
@@ -119,6 +118,41 @@ module design_top
             .en (interrupt),
             .q (interrupt_cycles)
           );
+
+
+  // Detect the start command by matching its address on the AXI write channel
+  logic start_detected;
+  assign start_detected = if_axi_wr_aw_vld && if_axi_wr_aw_rdy &&
+                        (if_axi_wr_aw_dat == {8'b0, 32'h33000020, 10'b0});
+  
+  // Compute counter: counts from the start command's write-response to interrupt
+  logic [31:0] compute_cycles;
+  logic start_pending;
+  logic compute_counting;
+
+  always_ff @(posedge clk_main_a0 or negedge rst_main_n) begin
+    if (!rst_main_n) begin
+      compute_cycles   <= 32'd0;
+      start_pending    <= 1'b0;
+      compute_counting <= 1'b0;
+    end else begin
+      if (start_detected)
+        start_pending <= 1'b1;
+
+      if (start_pending && if_axi_wr_b_vld && if_axi_wr_b_rdy) begin
+        start_pending    <= 1'b0;
+        compute_counting <= 1'b1;
+        compute_cycles   <= 32'd0;
+      end
+
+      if (interrupt)
+        compute_counting <= 1'b0;
+
+      if (compute_counting && !interrupt)
+        compute_cycles <= compute_cycles + 32'd1;
+    end
+  end
+
 
 
   //=============================================================================
@@ -414,6 +448,8 @@ module design_top
         else begin
           if (axil_araddr_m == ADDR_TOP_INTERRUPT) begin
             axil_rdata_m <= interrupt_cycles;
+          end else if (axil_araddr_m == ADDR_TOP_COMPUTE) begin
+            axil_rdata_m <= compute_cycles;
           end else begin
             axil_rdata_m <= 32'hDEADBEEF;
           end

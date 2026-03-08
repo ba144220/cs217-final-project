@@ -58,6 +58,9 @@ localparam int ADDR_TOP_AXI_R_START = 16'h450;
 // Interrupt (Top to Host)
 localparam int ADDR_TOP_INTERRUPT = 16'h570; // Read
 
+// Performance Counters (Read-only)
+localparam int ADDR_TOP_COMPUTE = 16'h574;
+
 // FPGA OCL 
 localparam int WIDTH_AXI = 32;
 localparam int ADDR_WIDTH_OCL = 16;
