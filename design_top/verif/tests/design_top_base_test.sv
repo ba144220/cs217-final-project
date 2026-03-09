@@ -148,15 +148,15 @@ import tb_type_defines_pkg::*;
     top_write('{32'h33700010, 128'h4000100010101010000000001});// GBControl config
     
     // read all configs
-    top_read('{32'h33400010, '0, 128'h40000100000001});          // GBCore config 
-    top_read('{32'h34400020, '0, 128'h100});                      // PEManager: num_input=1
-    top_read('{32'h34800020, '0, 128'h4030});                     // ActUnit instructions: INPE, OUTGB
-    top_read('{32'h34400010, '0, 128'h4010100000001});            // PEConfig: sparse_n=4
-    top_read('{32'h34800010, '0, 128'h102000001});                // ActUnit config: num_output=1
-    top_read('{32'h33700010, '0, 128'h4000100010101010000000001});// GBControl config
+    //top_read('{32'h33400010, '0, 128'h40000100000001});          // GBCore config 
+    //top_read('{32'h34400020, '0, 128'h100});                      // PEManager: num_input=1
+    //top_read('{32'h34800020, '0, 128'h4030});                     // ActUnit instructions: INPE, OUTGB
+    //top_read('{32'h34400010, '0, 128'h4010100000001});            // PEConfig: sparse_n=4
+    //top_read('{32'h34800010, '0, 128'h102000001});                // ActUnit config: num_output=1
+    //top_read('{32'h33700010, '0, 128'h4000100010101010000000001});// GBControl config
     
     top_write('{32'h33000010, 128'h0});                        // Start GBControl
-    repeat(20) top_write('{32'h345000F0, 128'hDEADBEEFDEADBEEFDEADBEEFDEADBEEF});
+    repeat(20) top_write('{32'h34500F00, 128'hDEADBEEFDEADBEEFDEADBEEFDEADBEEF});
     
     ocl_rd32(ADDR_TOP_COMPUTE, compute_cycles); 
     $display("Phase 1 compute cycles = %0d", compute_cycles);
@@ -164,79 +164,50 @@ import tb_type_defines_pkg::*;
     $display("\n--- Verifying Phase 1 (1 output) ---");
     top_read('{32'h33500400, '0, 128'h4c3e314932443b4446363833353c3035});
 
-    //// =================================================================
-    //// Phase 1.5: sparse_n = 4 (1 output vector)
-    //// =================================================================
-    //$display("\n--- Phase 1: sparse_n=4 ---");
-    //top_write('{32'h33400010, 128'h40000100000001});          // GBCore config
-    //top_write('{32'h34400020, 128'h100});                      // PEManager: num_input=1
-    //top_write('{32'h34800020, 128'h4030});                     // ActUnit instructions: INPE, OUTGB
-    //top_write('{32'h34400010, 128'h4010100000001});            // PEConfig: sparse_n=4
-    //top_write('{32'h34800010, 128'h102000001});                // ActUnit config: num_output=1
-    //top_write('{32'h33700010, 128'h4000100010101010000000001});// GBControl config
-    //top_write('{32'h33000010, 128'h0});                        // Start GBControl
-    ////repeat(20) top_write('{32'h33500FF0, 128'hDEADBEEFDEADBEEFDEADBEEFDEADBEEF});
-    //#20000ns;
-    //
-    //ocl_rd32(ADDR_TOP_COMPUTE, compute_cycles); 
-    //$display("Phase 1 compute cycles = %0d", compute_cycles);
-
-    //$display("\n--- Verifying Phase 1 (1 output) ---");
-    //top_read('{32'h33500400, '0, 128'h4c3e314932443b4446363833353c3035});
     // =================================================================
     // Phase 2: sparse_n = 2 (2 output vectors)
     // =================================================================
-//    $display("\n--- Phase 2: sparse_n=2 ---");
-//    // reconfigure to hopefully trigger reset
-//    top_write('{32'h33400010, 128'h40000100000001});          // GBCore config
-//    top_write('{32'h34400020, 128'h100});                      // PEManager: num_input=1
-//    top_write('{32'h34800020, 128'h4030});                     // ActUnit instructions: INPE, OUTGB
-//    
-//    top_write('{32'h34400010, 128'h2010100000001});            // PEConfig: sparse_n=2  
-//    top_write('{32'h34800010, 128'h202000001});                // ActUnit config: num_output=2
-//    top_write('{32'h33700010, 128'h2000100010101010000000001});// GBControl config
-//    
-//    // read confi
-//    top_read('{32'h33700010, '0, 128'h2000100010101010000000001}); // Read back GBControl config
-//    top_read('{32'h34400010, '0, 128'h2010100000001});              // Read back PEConfig
-//    top_read('{32'h34800010, '0, 128'h202000001});                  // Read back ActUnit config
-//    
-//    
-//    top_write('{32'h33000010, 128'h0});                        // Start GBControl
-//    //repeat(20) top_write('{32'h33500FF0, 128'hDEADBEEFDEADBEEFDEADBEEFDEADBEEF});
-//    #20000ns;
-//    ocl_rd32(ADDR_TOP_COMPUTE, compute_cycles); 
-//    $display("Phase 2 compute cycles = %0d", compute_cycles);
-//
-//    $display("\n--- Verifying Phase 2 (2 outputs) ---");
-//    top_read('{32'h33500400, '0, 128'h402d253c29372f37392b2a242a302729});
-//    top_read('{32'h33500500, '0, 128'h36472d3c253230362f2f34372f362e38});
-//
-//    // =================================================================
-//    // Phase 3: sparse_n = 1 (4 output vectors)
-//    // =================================================================
-//    $display("\n--- Phase 3: sparse_n=1 ---");
-//    top_write('{32'h34400010, 128'h1010100000001});            // PEConfig: sparse_n=1
-//    top_write('{32'h34800010, 128'h402000001});                // ActUnit config: num_output=4
-//    top_write('{32'h33700010, 128'h1000100010101010000000001});// GBControl config
-//    top_write('{32'h33000010, 128'h0});                        // Start GBControl
-//    repeat(150) top_write('{32'h33500FF0, 128'hDEADBEEFDEADBEEFDEADBEEFDEADBEEF});
-//
-//    //ocl_rd32(ADDR_TOP_COMPUTE, compute_cycles); 
-//    //$display("Phase 3 compute cycles = %0d", compute_cycles);
-//
-//    //$display("\n--- Verifying Phase 3 (4 outputs) ---");
-//    //top_read('{32'h33500400, '0, 128'h2820102c1c211e1e261c2112151b171b});
-//    //top_read('{32'h33500500, '0, 128'h222a14221525251e1b20231718151421});
-//    //top_read('{32'h33500600, '0, 128'h24160a291d161926112214131a1b1619});
-//    //top_read('{32'h33500700, '0, 128'h2f2b1c271e232c18201c252123211721});
-//
-//    //$display("\n--- Verifying input preserved ---");
-//    //top_read('{32'h33500000, '0, 128'h298E1EFC3652115C5D0340C6761D3767});
-//
-//    // =================================================================
-//    // Read performance counters
-//    // =================================================================
+    $display("\n--- Phase 2: sparse_n=2 ---");
+    
+    top_write('{32'h34400010, 128'h2010100000001});            // PEConfig: sparse_n=2  
+    top_write('{32'h34800010, 128'h202000001});                // ActUnit config: num_output=2
+    top_write('{32'h33700010, 128'h2000100010101010000000001});// GBControl config
+     
+    top_write('{32'h33000010, 128'h0});                        // Start GBControl
+    repeat(20) top_write('{32'h34500F00, 128'hDEADBEEFDEADBEEFDEADBEEFDEADBEEF});
+
+    ocl_rd32(ADDR_TOP_COMPUTE, compute_cycles); 
+    $display("Phase 2 compute cycles = %0d", compute_cycles);
+
+    $display("\n--- Verifying Phase 2 (2 outputs) ---");
+    top_read('{32'h33500400, '0, 128'h402d253c29372f37392b2a242a302729});
+    top_read('{32'h33500500, '0, 128'h36472d3c253230362f2f34372f362e38});
+
+    // =================================================================
+    // Phase 3: sparse_n = 1 (4 output vectors)
+    // =================================================================
+    $display("\n--- Phase 3: sparse_n=1 ---");
+    top_write('{32'h34400010, 128'h1010100000001});            // PEConfig: sparse_n=1
+    top_write('{32'h34800010, 128'h402000001});                // ActUnit config: num_output=4
+    top_write('{32'h33700010, 128'h1000100010101010000000001});// GBControl config
+    top_write('{32'h33000010, 128'h0});                        // Start GBControl
+    repeat(150) top_write('{32'h33500FF0, 128'hDEADBEEFDEADBEEFDEADBEEFDEADBEEF});
+
+    ocl_rd32(ADDR_TOP_COMPUTE, compute_cycles); 
+    $display("Phase 3 compute cycles = %0d", compute_cycles);
+
+    $display("\n--- Verifying Phase 3 (4 outputs) ---");
+    top_read('{32'h33500400, '0, 128'h2820102c1c211e1e261c2112151b171b});
+    top_read('{32'h33500500, '0, 128'h222a14221525251e1b20231718151421});
+    top_read('{32'h33500600, '0, 128'h24160a291d161926112214131a1b1619});
+    top_read('{32'h33500700, '0, 128'h2f2b1c271e232c18201c252123211721});
+
+    $display("\n--- Verifying input preserved ---");
+    top_read('{32'h33500000, '0, 128'h298E1EFC3652115C5D0340C6761D3767});
+
+    // =================================================================
+    // Read performance counters
+    // =================================================================
     ocl_rd32(ADDR_TOP_INTERRUPT, interrupt_cycles);
     $display("\nInterrupt cycles       = %0d", interrupt_cycles);
     if (interrupt_cycles <= 10) begin
