@@ -189,7 +189,7 @@ int main(int argc, char** argv) {
   uint32_t compute_cycles = 0;
   AxiWriteCommand wr;
   AxiReadCommand rd;
-  AxiWriteCommand deadbeef = {0x33500FF0, {0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF}};
+  AxiWriteCommand deadbeef = {0x34500F00, {0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF}};
 
   // =========================================================================
   // Load input vectors to GB large buffer (4 slots)
