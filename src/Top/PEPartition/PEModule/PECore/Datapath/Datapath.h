@@ -47,8 +47,8 @@ inline void ProductSumSparse(
     #pragma cluster_type both
     for (int g = 0; g < spec::kNumSparseGroups; g++) {
       int pos   = g * spec::kSparseM + s;
-      int w_pos = g * spec::kSparseM + (int)index[pos];
-      sum += input[pos] * weight[w_pos];
+      int i_pos = g * spec::kSparseM + (int)index[pos];
+      sum += input[i_pos] * weight[pos];
     }
     slot_sums[s] = sum;
   }
@@ -64,12 +64,12 @@ inline void ProductSumSparse(
 inline void Datapath(
     spec::VectorType weight_in[spec::kNumVectorLanes],
     spec::VectorType input_in,
-    spec::SparseIndexType index_in[spec::kVectorSize],
+    spec::SparseIndexType index_in[spec::kNumVectorLanes][spec::kVectorSize],
     spec::AccumScalarType accum_out[spec::kNumVectorLanes][spec::kSparseM])
 {
   #pragma hls_unroll yes
   for (int i = 0; i < spec::kNumVectorLanes; i++) {
-    ProductSumSparse(weight_in[i], input_in, index_in, accum_out[i]);
+    ProductSumSparse(weight_in[i], input_in, index_in[i], accum_out[i]);
   }
 }
 
