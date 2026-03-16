@@ -72,10 +72,15 @@ public:
   spec::AccumScalarType accum_slots[spec::kNumVectorLanes][spec::kSparseM];
   spec::ActVectorType act_port_reg;
 
-  // Sparse index register file: packed indices per input address
+  // // Sparse index register file: packed indices per input address
+  // // Each entry holds kVectorSize indices of kSparseIndexWidth bits
+  // static const int kSparseIndexPackedWidth = spec::kVectorSize * spec::kSparseIndexWidth;
+  // NVUINTW(kSparseIndexPackedWidth) sparse_index_mem[spec::PE::Input::kEntriesPerBank];
+
+  // Sparse weight register file: packed indices per lane per vector address
   // Each entry holds kVectorSize indices of kSparseIndexWidth bits
   static const int kSparseIndexPackedWidth = spec::kVectorSize * spec::kSparseIndexWidth;
-  NVUINTW(kSparseIndexPackedWidth) sparse_index_mem[spec::PE::Input::kEntriesPerBank];
+  NVUINTW(kSparseIndexPackedWidth) sparse_index_mem[spec::PE::Weight::kEntriesPerBank];
 
   // Tracks which interleaved output vector is being emitted (0..M/N-1)
   NVUINT4 sparse_output_counter;
@@ -228,7 +233,10 @@ public:
       NVUINTW(spec::kSparseIndexWidth) idx = j % spec::kSparseM;
       identity.set_slc(j * spec::kSparseIndexWidth, idx);
     }
-    for (int e = 0; e < spec::PE::Input::kEntriesPerBank; e++) {
+    // for (int e = 0; e < spec::PE::Input::kEntriesPerBank; e++) {
+    //   sparse_index_mem[e] = identity;
+    // }
+    for (int e = 0; e < spec::PE::Weight::kEntriesPerBank; e++) {
       sparse_index_mem[e] = identity;
     }
   } // ResetSparseIndices
@@ -512,7 +520,7 @@ public:
     {
       spec::VectorType dp_in0[spec::kNumVectorLanes];
       spec::VectorType dp_in1;
-      spec::SparseIndexType dp_index[spec::kVectorSize];
+      spec::SparseIndexType dp_index[spec::kNumVectorLanes][spec::kVectorSize];
       spec::AccumScalarType dp_out[spec::kNumVectorLanes][spec::kSparseM];
       
 #pragma hls_unroll yes
@@ -524,11 +532,13 @@ public:
       dp_in1 = input_port_read_out[0];
 
       // Extract sparse indices from the register file
-      NVUINTW(kSparseIndexPackedWidth) packed = sparse_index_mem[current_input_addr];
 #pragma hls_unroll yes
-      for (int j = 0; j < spec::kVectorSize; j++)
-      {
-        dp_index[j] = nvhls::get_slc<spec::kSparseIndexWidth>(packed, j * spec::kSparseIndexWidth);
+      for (int i = 0; i < spec::kNumVectorLanes; i++) {
+        NVUINTW(kSparseIndexPackedWidth) packed = sparse_index_mem[current_input_addr + i];
+        for (int j = 0; j < spec::kVectorSize; j++)
+        {
+          dp_index[i][j] = nvhls::get_slc<spec::kSparseIndexWidth>(packed, j * spec::kSparseIndexWidth);
+        }
       }
 
       Datapath(dp_in0, dp_in1, dp_index, dp_out);
