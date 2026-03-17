@@ -294,8 +294,6 @@ static void compute_golden_vectors_from_csv(const char* csv_path) {
   }
 }
 
-static std::vector<NVUINTW(spec::VectorType::width)> s_expected_outputs;
-
 SC_MODULE(Source) {
   sc_in<bool> clk;
   sc_in<bool> rst;  
@@ -376,7 +374,18 @@ SC_MODULE(Dest) {
     while (1) {
       wait();
       if (done_signal_received && !golden_vectors.empty() && captured_outputs.size() >= golden_vectors.size()) {
-        cout << endl << "===== Comparing " << golden_vectors.size() << " sparse output vectors (PEModule-style) =====" << endl;
+        cout << endl << "=== DUT AXI output values (actual values returned, 128-bit hex per vector) ===" << endl;
+        for (size_t v = 0; v < captured_outputs.size(); v++) {
+          cout << "  Vector " << v << ": 0x";
+          for (int b = 15; b >= 0; b--) {
+            unsigned int byte_val = (unsigned int)(captured_outputs[v].data[b].to_uint());
+            cout << std::hex << std::setw(2) << std::setfill('0') << byte_val;
+          }
+          cout << std::dec << endl;
+        }
+        cout << "==================================================================================" << endl << endl;
+
+        cout << "===== Comparing " << golden_vectors.size() << " sparse output vectors (PEModule-style) =====" << endl;
         bool all_passed = true;
         double overall_max_diff = 0.0;
 
@@ -524,6 +533,7 @@ int sc_main(int argc, char *argv[]) {
   compute_golden_vectors_from_csv(CSV_FILE);
   if (!golden_vectors.empty())
     cout << "Using " << golden_vectors.size() << " computed golden vector(s) from CSV (PEModule-style float compare)." << endl;
+
   testbench tb("tb");
   
   sc_report_handler::set_actions(SC_ERROR, SC_DISPLAY);

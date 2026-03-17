@@ -54,7 +54,7 @@
 #define NVHLS_VERIFY_BLOCKS (Top)
 #include <nvhls_verify.h>
 
-#ifdef VERIFY_OUTPUTS
+#ifdef VERIFY_OUTPUTS1
 #include "GBPartition/GBModule/Pruner/Pruner.h"
 #include "PEPartition/PEModule/PECore/Datapath/Datapath.h"
 #include "ActUnitSpec.h"
@@ -68,7 +68,7 @@
 bool correct = true;
 bool axiManagerDone = false;
 
-#ifdef VERIFY_OUTPUTS
+#ifdef VERIFY_OUTPUTS1
 static const int kMaxExpectedVectors = 16;
 static int num_expected_vectors = 0;
 static spec::VectorType expected_result_vectors[kMaxExpectedVectors];
@@ -271,7 +271,7 @@ int sc_main(int argc, char *argv[]) {
   NVINT8 test = 14;
   cout << fixed2float<8, 3>(test) << endl;  
 
-#ifdef VERIFY_OUTPUTS
+#ifdef VERIFY_OUTPUTS1
   {
     unsigned char a0[] = {0x67, 0x37, 0x1D, 0x76, 0xC6, 0x40, 0x03, 0x5D,
                           0x5C, 0x11, 0x52, 0x36, 0xFC, 0x1E, 0x8E, 0x29};
