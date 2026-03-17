@@ -94,7 +94,7 @@ directive set -BLOCK_SYNC none
 directive set -TRANSACTION_SYNC ready
 directive set -DATA_SYNC none
 directive set -RESET_CLEARS_ALL_REGS yes
-directive set -CLOCK_OVERHEAD 20.000000
+directive set -CLOCK_OVERHEAD 0.000000
 directive set -OPT_CONST_MULTS use_library
 directive set -CHARACTERIZE_ROM false
 directive set -PROTOTYPE_ROM true

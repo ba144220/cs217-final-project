@@ -80,7 +80,11 @@ public:
   // Sparse weight register file: packed indices per lane per vector address
   // Each entry holds kVectorSize indices of kSparseIndexWidth bits
   static const int kSparseIndexPackedWidth = spec::kVectorSize * spec::kSparseIndexWidth;
-  NVUINTW(kSparseIndexPackedWidth) sparse_index_mem[spec::PE::Weight::kEntriesPerBank];
+  // Banked like weight_mem (16 banks × 4096 entries) so each lane can read
+  // its indices in parallel without requiring a multi-ported BRAM.
+#pragma hls_block_size 256
+  NVUINTW(kSparseIndexPackedWidth) sparse_index_mem[spec::PE::Weight::kNumBanks][256];
+#pragma hls_array_partition variable=sparse_index_mem complete dim=1
 
   // Tracks which interleaved output vector is being emitted (0..M/N-1)
   NVUINT4 sparse_output_counter;
@@ -235,11 +239,10 @@ public:
       NVUINTW(spec::kSparseIndexWidth) idx = j % spec::kSparseM;
       identity.set_slc(j * spec::kSparseIndexWidth, idx);
     }
-    // for (int e = 0; e < spec::PE::Input::kEntriesPerBank; e++) {
-    //   sparse_index_mem[e] = identity;
-    // }
-    for (int e = 0; e < spec::PE::Weight::kEntriesPerBank; e++) {
-      sparse_index_mem[e] = identity;
+    for (int b = 0; b < spec::PE::Weight::kNumBanks; b++) {
+      for (int e = 0; e < 256; e++) {
+        sparse_index_mem[b][e] = identity;
+      }
     }
   } // ResetSparseIndices
 
@@ -326,7 +329,13 @@ public:
     }
     case 0x7:
     { // Sparse Index Register File
-      sparse_index_mem[local_index] = nvhls::get_slc<kSparseIndexPackedWidth>(rva_in_reg.data, 0);
+      // Flat address -> (bank, local) like ArbitratedScratchpadDP
+      const spec::PE::Weight::BankIndex bank =
+          nvhls::get_slc<spec::PE::Weight::kBankIndexSize>(local_index, 0);
+      const NVUINT8 entry =
+          nvhls::get_slc<8>(local_index, spec::PE::Weight::kBankIndexSize);
+      sparse_index_mem[bank][entry] =
+          nvhls::get_slc<kSparseIndexPackedWidth>(rva_in_reg.data, 0);
       break;
     }
     default:
@@ -391,7 +400,11 @@ public:
     }
     case 0x7:
     { // Sparse Index Register File
-      rva_out_reg.data = sparse_index_mem[local_index];
+      const spec::PE::Weight::BankIndex bank =
+          nvhls::get_slc<spec::PE::Weight::kBankIndexSize>(local_index, 0);
+      const NVUINT8 entry =
+          nvhls::get_slc<8>(local_index, spec::PE::Weight::kBankIndexSize);
+      rva_out_reg.data = sparse_index_mem[bank][entry];
       break;
     }
     default:
@@ -558,7 +571,11 @@ public:
       // Extract sparse indices from the register file
 #pragma hls_unroll yes
       for (int i = 0; i < spec::kNumVectorLanes; i++) {
-        NVUINTW(kSparseIndexPackedWidth) packed = sparse_index_mem[current_weight_addr + i];
+        // Explicit banking: lane i always reads bank i (one read per bank per cycle).
+        const spec::PE::Weight::BankIndex bank = (spec::PE::Weight::BankIndex)i;
+        const NVUINT8 entry =
+            nvhls::get_slc<8>(current_weight_addr, spec::PE::Weight::kBankIndexSize);
+        NVUINTW(kSparseIndexPackedWidth) packed = sparse_index_mem[bank][entry];
 
 
         // { // Printing Lane 0 to avoid flooding the log
