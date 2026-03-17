@@ -54,6 +54,71 @@ static const int V = spec::kVectorSize;
 static const int L = spec::kNumVectorLanes;
 static const int G = spec::kNumSparseGroups;
 
+struct PrunedElement {
+  long long value;
+  int       original_index;
+};
+
+static bool cmp_magnitude(const PrunedElement& a, const PrunedElement& b) {
+  long long abs_a = a.value < 0 ? -a.value : a.value;
+  long long abs_b = b.value < 0 ? -b.value : b.value;
+  return abs_a > abs_b;
+}
+
+void print_row_segment(const char* label, int row_idx, long long* data, int elements_to_show) {
+  printf("%-15s [Row %2d]: ", label, row_idx);
+  for (int i = 0; i < elements_to_show; i++) {
+      printf("%4lld ", data[i]);
+      if ((i + 1) % M == 0) printf("| "); // Visual separator for M-groups
+  }
+  printf("\n");
+}
+
+
+// Prune one vector: for each M-group, keep top-N elements by magnitude.
+// selected_vals[group][i]  = value of i-th selected element (i < N)
+// selected_idxs[group][i]  = original index within M-group
+static void prune_vector(
+    const long long vec[V],
+    int N,
+    long long selected_vals[G][M],
+    int       selected_idxs[G][M])
+{
+  for (int g = 0; g < G; g++) {
+    PrunedElement elems[M];
+    for (int k = 0; k < M; k++) {
+      elems[k].value          = vec[g * M + k];
+      elems[k].original_index = k;
+    }
+    std::sort(elems, elems + M, cmp_magnitude);
+    for (int k = 0; k < N; k++) {
+      selected_vals[g][k] = elems[k].value;
+      selected_idxs[g][k] = elems[k].original_index;
+    }
+  }
+}
+
+// Build interleaved input vector and index array from pruned vectors.
+// num_vectors = M/N vectors, each contributing N elements per group.
+static void interleave(
+    int N,
+    int num_vectors,
+    long long selected_vals[][G][M],
+    int       selected_idxs[][G][M],
+    spec::VectorType& input_out,
+    spec::SparseIndexType index_out[V])
+  {
+  for (int g = 0; g < G; g++) {
+    for (int v = 0; v < num_vectors; v++) {
+      for (int k = 0; k < N; k++) {
+        int pos = g * M + v * N + k;
+        input_out[pos] = (spec::ScalarType)(selected_vals[v][g][k]);
+        index_out[pos] = (spec::SparseIndexType)(selected_idxs[v][g][k]);
+      }
+    }
+  }
+}
+
 // ---------------- Source ----------------
 SC_MODULE(Source)
 {
@@ -247,6 +312,7 @@ SC_MODULE(testbench)
   {
     const int SPARSE_N = 2;
     const int S = M / SPARSE_N;
+    const int num_vectors = S;
 
     spec::Axi::SubordinateToRVA::Write rva_write_tmp;
     spec::Axi::SubordinateToRVA::Read rva_read_tmp;
@@ -255,7 +321,7 @@ SC_MODULE(testbench)
     NVUINTW(spec::VectorType::width) manager_cfg_written = 0;
     NVUINTW(spec::VectorType::width) weight_written[L];
     NVUINTW(spec::VectorType::width) input_written = 0;
-    NVUINTW(V * spec::kSparseIndexWidth) index_written = 0;
+    NVUINTW(V * spec::kSparseIndexWidth) index_written[L];
 
     // ---------------------------
     // 1) WRITE PEConfig (sparse_n=2, num_manager=1, num_output=1, is_valid=1)
@@ -270,86 +336,143 @@ SC_MODULE(testbench)
     // ---------------------------
     // 2) WRITE WEIGHT SRAM (16 weight vectors, one per lane)
     // ---------------------------
-    for (int i = 0; i < L; i++)
-    {
-      rva_write_tmp.rw = 1;
-      rva_write_tmp.data = nvhls::get_rand<spec::VectorType::width>();
-      rva_write_tmp.addr = (0x5u << 20) | (static_cast<uint32_t>(i) << 4);
-      source.src_vec.push_back(rva_write_tmp);
-      weight_written[i] = rva_write_tmp.data;
-    }
-
-    // ---------------------------
-    // 3) Generate S=2 random vectors, prune top-N=2 per M-group, interleave
-    // ---------------------------
-    long long raw_act[M][V]; // max M vectors
-    for (int v = 0; v < S; v++)
-      for (int j = 0; j < V; j++)
-        raw_act[v][j] = (long long)nvhls::get_rand<spec::kIntWordWidth>();
-
-    // Prune: for each vector, for each group, keep top-N by value (unsigned)
-    long long sel_vals[M][G][M];
-    int       sel_idxs[M][G][M];
-    for (int v = 0; v < S; v++)
-    {
-      for (int g = 0; g < G; g++)
-      {
-        struct Elem { long long val; int idx; } elems[M];
-        for (int k = 0; k < M; k++) {
-          elems[k].val = raw_act[v][g * M + k];
-          elems[k].idx = k;
-        }
-        // Sort descending by value (unsigned, so larger value = higher magnitude)
-        for (int a = 0; a < M; a++)
-          for (int b = a + 1; b < M; b++)
-            if (elems[b].val > elems[a].val)
-              std::swap(elems[a], elems[b]);
-
-        for (int k = 0; k < SPARSE_N; k++) {
-          sel_vals[v][g][k] = elems[k].val;
-          sel_idxs[v][g][k] = elems[k].idx;
-        }
+    long long raw_weight[L*M][V]; // max L*M weights (when N=1)
+    for (int i = 0; i < L*M; i++) {
+      for (int j = 0; j < V; j++) {
+        raw_weight[i][j] = (long long)nvhls::get_rand<spec::kIntWordWidth>();
       }
     }
 
-    // Interleave into one input vector + index array
-    long long interleaved_val[V] = {};
-    int       interleaved_idx[V] = {};
-    for (int g = 0; g < G; g++)
-      for (int v = 0; v < S; v++)
-        for (int k = 0; k < SPARSE_N; k++) {
-          int pos = g * M + v * SPARSE_N + k;
-          interleaved_val[pos] = sel_vals[v][g][k];
-          interleaved_idx[pos] = sel_idxs[v][g][k];
-        }
+    // --- Prune weights ---
+    long long sel_vals[L*M][G][M];
+    int       sel_idxs[L*M][G][M];
+    for (int v = 0; v < L*M; v ++){
+      prune_vector(raw_weight[v], SPARSE_N, sel_vals[v], sel_idxs[v]);
+    }
 
-    // Pack into VectorType-width bitvector
+    spec::VectorType dp_weight[L];
+    spec::SparseIndexType dp_index[L][V];
+    for (int i = 0; i < L; i++) {
+      dp_weight[i] = 0;
+      for (int j = 0; j < V; j++) {
+        dp_index[i][j] = 0;
+      }
+    }
+    for (int i = 0; i < L; i++) {
+      interleave(SPARSE_N, num_vectors, &sel_vals[i * num_vectors], &sel_idxs[i * num_vectors], dp_weight[i], dp_index[i]);
+    
+    
+      rva_write_tmp.rw = 1;
+      rva_write_tmp.data = dp_weight[i].to_rawbits();
+      rva_write_tmp.addr = (0x5u << 20) | (static_cast<uint32_t>(i) << 4);
+      source.src_vec.push_back(rva_write_tmp);
+      weight_written[i] = rva_write_tmp.data;
+
+
+      // Pack and write Sparse Indices to AXI Region 0x7
+      NVUINTW(V * spec::kSparseIndexWidth) packed_indices = 0;
+      for (int j = 0; j < V; j++) {
+        packed_indices.set_slc(j * spec::kSparseIndexWidth, dp_index[i][j]);
+      }
+
+      rva_write_tmp.rw = 1;
+      rva_write_tmp.data = 0;
+      rva_write_tmp.data.set_slc(0, packed_indices);
+      rva_write_tmp.addr = (0x7u << 20) | (static_cast<uint32_t>(i) << 4);
+      index_written[i] = packed_indices;
+      source.src_vec.push_back(rva_write_tmp);
+    }
+
+
+    // // ---------------------------
+    // // 3) Generate S=2 random vectors, prune top-N=2 per M-group, interleave
+    // // ---------------------------
+    // long long raw_act[M][V]; // max M vectors
+    // for (int v = 0; v < S; v++)
+    //   for (int j = 0; j < V; j++)
+    //     raw_act[v][j] = (long long)nvhls::get_rand<spec::kIntWordWidth>();
+
+    // // Prune: for each vector, for each group, keep top-N by value (unsigned)
+    // long long sel_vals[M][G][M];
+    // int       sel_idxs[M][G][M];
+    // for (int v = 0; v < S; v++)
+    // {
+    //   for (int g = 0; g < G; g++)
+    //   {
+    //     struct Elem { long long val; int idx; } elems[M];
+    //     for (int k = 0; k < M; k++) {
+    //       elems[k].val = raw_act[v][g * M + k];
+    //       elems[k].idx = k;
+    //     }
+    //     // Sort descending by value (unsigned, so larger value = higher magnitude)
+    //     for (int a = 0; a < M; a++)
+    //       for (int b = a + 1; b < M; b++)
+    //         if (elems[b].val > elems[a].val)
+    //           std::swap(elems[a], elems[b]);
+
+    //     for (int k = 0; k < SPARSE_N; k++) {
+    //       sel_vals[v][g][k] = elems[k].val;
+    //       sel_idxs[v][g][k] = elems[k].idx;
+    //     }
+    //   }
+    // }
+
+    // // Interleave into one input vector + index array
+    // long long interleaved_val[V] = {};
+    // int       interleaved_idx[V] = {};
+    // for (int g = 0; g < G; g++)
+    //   for (int v = 0; v < S; v++)
+    //     for (int k = 0; k < SPARSE_N; k++) {
+    //       int pos = g * M + v * SPARSE_N + k;
+    //       interleaved_val[pos] = sel_vals[v][g][k];
+    //       interleaved_idx[pos] = sel_idxs[v][g][k];
+    //     }
+
+    // // Pack into VectorType-width bitvector
+    // NVUINTW(spec::VectorType::width) packed_input = 0;
+    // for (int j = 0; j < V; j++) {
+    //   NVUINTW(spec::kIntWordWidth) val = (spec::ScalarType)interleaved_val[j];
+    //   packed_input.set_slc(j * spec::kIntWordWidth, val);
+    // }
+
+    // // Pack indices
+    // NVUINTW(V * spec::kSparseIndexWidth) packed_indices = 0;
+    // for (int j = 0; j < V; j++) {
+    //   NVUINTW(spec::kSparseIndexWidth) idx = interleaved_idx[j];
+    //   packed_indices.set_slc(j * spec::kSparseIndexWidth, idx);
+    // }
+
+    // // WRITE INPUT (region 0x6, addr 0)
+    // rva_write_tmp.rw = 1;
+    // rva_write_tmp.data = packed_input;
+    // rva_write_tmp.addr = set_bytes<3>("60_00_00");
+    // input_written = rva_write_tmp.data;
+    // source.src_vec.push_back(rva_write_tmp);
+
+    // // WRITE SPARSE INDICES (region 0x7, addr 0)
+    // rva_write_tmp.rw = 1;
+    // rva_write_tmp.data = 0;
+    // rva_write_tmp.data.set_slc(0, packed_indices);
+    // rva_write_tmp.addr = (0x7u << 20) | (0u << 4);
+    // index_written = packed_indices;
+    // source.src_vec.push_back(rva_write_tmp);
+
+    // ---------------------------
+    // 3) Generate input vector
+    // ---------------------------
+
+    // 1. Generate dense random input vector
     NVUINTW(spec::VectorType::width) packed_input = 0;
     for (int j = 0; j < V; j++) {
-      NVUINTW(spec::kIntWordWidth) val = (spec::ScalarType)interleaved_val[j];
+      NVUINTW(spec::kIntWordWidth) val = nvhls::get_rand<spec::kIntWordWidth>();
       packed_input.set_slc(j * spec::kIntWordWidth, val);
     }
 
-    // Pack indices
-    NVUINTW(V * spec::kSparseIndexWidth) packed_indices = 0;
-    for (int j = 0; j < V; j++) {
-      NVUINTW(spec::kSparseIndexWidth) idx = interleaved_idx[j];
-      packed_indices.set_slc(j * spec::kSparseIndexWidth, idx);
-    }
-
-    // WRITE INPUT (region 0x6, addr 0)
+    // 3. Push Input to SRAM (region 0x6)
     rva_write_tmp.rw = 1;
     rva_write_tmp.data = packed_input;
     rva_write_tmp.addr = set_bytes<3>("60_00_00");
-    input_written = rva_write_tmp.data;
-    source.src_vec.push_back(rva_write_tmp);
-
-    // WRITE SPARSE INDICES (region 0x7, addr 0)
-    rva_write_tmp.rw = 1;
-    rva_write_tmp.data = 0;
-    rva_write_tmp.data.set_slc(0, packed_indices);
-    rva_write_tmp.addr = (0x7u << 20) | (0u << 4);
-    index_written = packed_indices;
+    input_written = packed_input;
     source.src_vec.push_back(rva_write_tmp);
 
     // ---------------------------
@@ -364,21 +487,45 @@ SC_MODULE(testbench)
     // ---------------------------
     // 5) Compute expected act_port outputs (S=2 vectors)
     // ---------------------------
+    // for (int v = 0; v < S; v++)
+    // {
+    //   spec::ActVectorType expected;
+    //   for (int i = 0; i < L; i++)
+    //   {
+    //     long long combined = 0;
+    //     for (int s = v * SPARSE_N; s < (v + 1) * SPARSE_N; s++)
+    //     {
+    //       for (int g = 0; g < G; g++)
+    //       {
+    //         int pos   = g * M + s;
+    //         int w_pos = g * M + interleaved_idx[pos];
+    //         long long in_elem = (long long)get_elem(packed_input, pos);
+    //         long long w_elem  = (long long)get_elem(weight_written[i], w_pos);
+    //         combined += in_elem * w_elem;
+    //       }
+    //     }
+    //     long long scaled = (combined * (long long)spec::kAccumScale) >> spec::kAccumShift;
+    //     if (scaled > spec::kActWordMax) scaled = spec::kActWordMax;
+    //     else if (scaled < spec::kActWordMin) scaled = spec::kActWordMin;
+    //     expected[i] = (spec::ActScalarType)scaled;
+    //   }
+    //   dest.expected_act_vectors.push_back(expected);
+    // }
+    // DUT produces S act_port outputs (one per sparse vector). Compute one expected per output.
     for (int v = 0; v < S; v++)
     {
       spec::ActVectorType expected;
       for (int i = 0; i < L; i++)
       {
         long long combined = 0;
-        for (int s = v * SPARSE_N; s < (v + 1) * SPARSE_N; s++)
-        {
-          for (int g = 0; g < G; g++)
-          {
-            int pos   = g * M + s;
-            int w_pos = g * M + interleaved_idx[pos];
-            long long in_elem = (long long)get_elem(packed_input, pos);
-            long long w_elem  = (long long)get_elem(weight_written[i], w_pos);
-            combined += in_elem * w_elem;
+        for (int g = 0; g < G; g++) {
+          for (int k = 0; k < SPARSE_N; k++) {
+            int pos = g * M + v * SPARSE_N + k;
+            int w_idx = sel_idxs[i * num_vectors + v][g][k];
+            int in_pos = g * M + w_idx;
+            long long w_elem  = (long long)get_elem(weight_written[i], pos);
+            long long in_elem = (long long)get_elem(packed_input, in_pos);
+            combined += w_elem * in_elem;
           }
         }
         long long scaled = (combined * (long long)spec::kAccumScale) >> spec::kAccumShift;
@@ -388,7 +535,6 @@ SC_MODULE(testbench)
       }
       dest.expected_act_vectors.push_back(expected);
     }
-
     // ---------------------------
     // 6) Issue READs and push expected responses
     // ---------------------------
@@ -417,12 +563,21 @@ SC_MODULE(testbench)
     rva_read_tmp.data = input_written;
     dest.dest_vec.push_back(rva_read_tmp);
 
-    // READ SPARSE INDICES
-    rva_write_tmp.rw = 0;
-    rva_write_tmp.addr = (0x7u << 20) | (0u << 4);
-    source.src_vec.push_back(rva_write_tmp);
-    rva_read_tmp.data = index_written;
-    dest.dest_vec.push_back(rva_read_tmp);
+    // // READ SPARSE INDICES
+    // rva_write_tmp.rw = 0;
+    // rva_write_tmp.addr = (0x7u << 20) | (0u << 4);
+    // source.src_vec.push_back(rva_write_tmp);
+    // rva_read_tmp.data = index_written;
+    // dest.dest_vec.push_back(rva_read_tmp);
+
+    for (int i = 0; i < L; i++)
+    {
+      rva_write_tmp.rw = 0;
+      rva_write_tmp.addr = (0x7u << 20) | (static_cast<uint32_t>(i) << 4);
+      source.src_vec.push_back(rva_write_tmp);
+      rva_read_tmp.data = index_written[i];
+      dest.dest_vec.push_back(rva_read_tmp);
+    }
 
     // READ Manager0 config
     rva_write_tmp.rw = 0;

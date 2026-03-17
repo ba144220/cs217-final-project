@@ -48,6 +48,63 @@ static const int S = M_SP / SPARSE_N;
 
 std::vector<spec::ActVectorType> golden_vectors;
 
+struct PrunedElement {
+  long long value;
+  int       original_index;
+};
+
+static bool cmp_magnitude(const PrunedElement& a, const PrunedElement& b) {
+  long long abs_a = a.value < 0 ? -a.value : a.value;
+  long long abs_b = b.value < 0 ? -b.value : b.value;
+  return abs_a > abs_b;
+}
+
+// Prune one vector: for each M-group, keep top-N elements by magnitude.
+static void prune_vector(
+    const long long vec[V],
+    int N,
+    long long selected_vals[G][M_SP],
+    int       selected_idxs[G][M_SP])
+{
+  for (int g = 0; g < G; g++) {
+    PrunedElement elems[M_SP];
+    for (int k = 0; k < M_SP; k++) {
+      elems[k].value          = vec[g * M_SP + k];
+      elems[k].original_index = k;
+    }
+    std::sort(elems, elems + M_SP, cmp_magnitude);
+    for (int k = 0; k < N; k++) {
+      selected_vals[g][k] = elems[k].value;
+      selected_idxs[g][k] = elems[k].original_index;
+    }
+  }
+}
+
+// Build interleaved weight vector and index array from pruned weight rows.
+static void interleave(
+    int N,
+    int num_vectors,
+    long long selected_vals[][G][M_SP],
+    int       selected_idxs[][G][M_SP],
+    spec::VectorType& weight_out,
+    spec::SparseIndexType index_out[V])
+{
+  for (int g = 0; g < G; g++) {
+    for (int v = 0; v < num_vectors; v++) {
+      for (int k = 0; k < N; k++) {
+        int pos = g * M_SP + v * N + k;
+        weight_out[pos] = (spec::ScalarType)(selected_vals[v][g][k]);
+        index_out[pos] = (spec::SparseIndexType)(selected_idxs[v][g][k]);
+      }
+    }
+  }
+}
+
+// Extract j-th kIntWordWidth element from packed VectorType-width value
+static spec::ScalarType get_elem(const NVUINTW(spec::VectorType::width)& packed, int j) {
+  return (packed >> (spec::kIntWordWidth * j)) & ((1 << spec::kIntWordWidth) - 1);
+}
+
 SC_MODULE(Source) {
   sc_in<bool> clk;
   sc_in<bool> rst;
@@ -69,6 +126,14 @@ SC_MODULE(Source) {
     }
   }
 
+  void Relu_ref(const spec::ActVectorType& in, spec::ActVectorType& out) {
+    for (int i = 0; i < spec::kNumVectorLanes; i++) {
+      float in_float = fixed2float<spec::kActWordWidth, spec::kActNumFrac>(in[i]);
+      float out_float = (in_float > 0.f) ? in_float : 0.f;
+      out[i] = float2fixed(out_float, spec::kActNumFrac);
+    }
+  }
+
   NVINTW(spec::kActWordWidth) float2fixed(const float in, const int frac_bits) {
     return in * (1 << frac_bits);
   }
@@ -79,71 +144,50 @@ SC_MODULE(Source) {
     rva_in.Reset();
     wait();
 
-    // ---- Generate random weights W[L][V] ----
-    std::vector<std::vector<int>> W(L, std::vector<int>(V));
-    for (int i = 0; i < L; i++)
+    // ---- Generate raw weights: L*S rows of V (one per lane per sparse vector) ----
+    long long raw_weight[L * S][V];
+    for (int r = 0; r < L * S; r++)
       for (int j = 0; j < V; j++)
-        W[i][j] = nvhls::get_rand<spec::kIntWordWidth>();
+        raw_weight[r][j] = (long long)nvhls::get_rand<spec::kIntWordWidth>();
 
-    // ---- Generate S=2 random input vectors and prune to top-2 per M-group ----
-    long long raw_act[S][V];
-    for (int v = 0; v < S; v++)
-      for (int j = 0; j < V; j++)
-        raw_act[v][j] = (long long)nvhls::get_rand<spec::kIntWordWidth>();
+    // ---- Prune weights: top-N per M-group for each row ----
+    long long sel_vals[L * S][G][M_SP];
+    int       sel_idxs[L * S][G][M_SP];
+    for (int r = 0; r < L * S; r++)
+      prune_vector(raw_weight[r], SPARSE_N, sel_vals[r], sel_idxs[r]);
 
-    long long sel_vals[S][G][SPARSE_N];
-    int       sel_idxs[S][G][SPARSE_N];
-    for (int v = 0; v < S; v++) {
-      for (int g = 0; g < G; g++) {
-        struct Elem { long long val; int idx; } elems[M_SP];
-        for (int k = 0; k < M_SP; k++) {
-          elems[k].val = raw_act[v][g * M_SP + k];
-          elems[k].idx = k;
-        }
-        for (int a = 0; a < M_SP; a++)
-          for (int b = a + 1; b < M_SP; b++)
-            if (elems[b].val > elems[a].val)
-              std::swap(elems[a], elems[b]);
-        for (int k = 0; k < SPARSE_N; k++) {
-          sel_vals[v][g][k] = elems[k].val;
-          sel_idxs[v][g][k] = elems[k].idx;
-        }
-      }
+    // ---- Interleave per lane: lane i gets S pruned rows (i*S .. i*S+S-1) ----
+    spec::VectorType dp_weight[L];
+    spec::SparseIndexType dp_index[L][V];
+    for (int i = 0; i < L; i++) {
+      dp_weight[i] = 0;
+      for (int j = 0; j < V; j++) dp_index[i][j] = 0;
+      interleave(SPARSE_N, S, &sel_vals[i * S], &sel_idxs[i * S], dp_weight[i], dp_index[i]);
     }
 
-    // ---- Interleave into one input vector + index array ----
-    long long interleaved_val[V] = {};
-    int       interleaved_idx[V] = {};
-    for (int g = 0; g < G; g++)
-      for (int v = 0; v < S; v++)
-        for (int k = 0; k < SPARSE_N; k++) {
-          int pos = g * M_SP + v * SPARSE_N + k;
-          interleaved_val[pos] = sel_vals[v][g][k];
-          interleaved_idx[pos] = sel_idxs[v][g][k];
-        }
-
-    // ---- Pack input into VectorType ----
+    // ---- Generate dense input (no activation pruning) ----
+    NVUINTW(spec::VectorType::width) packed_input = 0;
+    for (int j = 0; j < V; j++) {
+      NVUINTW(spec::kIntWordWidth) val = nvhls::get_rand<spec::kIntWordWidth>();
+      packed_input.set_slc(j * spec::kIntWordWidth, val);
+    }
     spec::VectorType input_vec;
     for (int j = 0; j < V; j++)
-      input_vec[j] = (spec::ScalarType)interleaved_val[j];
+      input_vec[j] = (spec::ScalarType)get_elem(packed_input, j);
 
-    // ---- Pack sparse indices ----
-    NVUINTW(spec::kSparseIndexArrayWidth) packed_indices = 0;
-    for (int j = 0; j < V; j++) {
-      NVUINTW(spec::kSparseIndexWidth) idx = interleaved_idx[j];
-      packed_indices.set_slc(j * spec::kSparseIndexWidth, idx);
-    }
-
-    // ---- Golden model: sparse MAC + scale + clamp + tanh ----
+    // ---- Golden: weight-sparse MAC per output vector v, then scale + clamp + tanh ----
     for (int v = 0; v < S; v++) {
       spec::ActVectorType ActUnitInput;
       for (int i = 0; i < L; i++) {
         long long combined = 0;
-        for (int s = v * SPARSE_N; s < (v + 1) * SPARSE_N; s++) {
-          for (int g = 0; g < G; g++) {
-            int pos   = g * M_SP + s;
-            int w_pos = g * M_SP + interleaved_idx[pos];
-            combined += interleaved_val[pos] * (long long)W[i][w_pos];
+        for (int g = 0; g < G; g++) {
+          for (int k = 0; k < SPARSE_N; k++) {
+            int pos    = g * M_SP + v * SPARSE_N + k;
+            int w_idx  = sel_idxs[i * S + v][g][k];
+            int in_pos = g * M_SP + w_idx;
+            long long w_elem  = (long long)get_elem(dp_weight[i].to_rawbits(), pos);
+            long long in_elem = (long long)get_elem(packed_input, in_pos);
+            combined += w_elem * in_elem;
           }
         }
         long long scaled = (combined * (long long)spec::kAccumScale) >> spec::kAccumShift;
@@ -152,7 +196,7 @@ SC_MODULE(Source) {
         ActUnitInput[i] = (spec::ActScalarType)scaled;
       }
       spec::ActVectorType golden_v;
-      Tanh_ref(ActUnitInput, golden_v);
+      Relu_ref(ActUnitInput, golden_v);
       golden_vectors.push_back(golden_v);
     }
 
@@ -175,32 +219,30 @@ SC_MODULE(Source) {
     rva_in.Push(rva_in_src);
     wait();
 
-    // Load Weights
+    // Load Weights (per-lane compressed weight + index)
     for (int i = 0; i < L; i++) {
-      spec::VectorType weight_vec;
-      for (int j = 0; j < V; j++)
-        weight_vec[j] = W[i][j];
       rva_in_src.rw = 1;
-      rva_in_src.data = weight_vec.to_rawbits();
+      rva_in_src.data = dp_weight[i].to_rawbits();
       rva_in_src.addr = 0x500000 + i * 16;
+      rva_in.Push(rva_in_src);
+      wait();
+
+      NVUINTW(V * spec::kSparseIndexWidth) packed_indices = 0;
+      for (int j = 0; j < V; j++)
+        packed_indices.set_slc(j * spec::kSparseIndexWidth, dp_index[i][j]);
+      rva_in_src.rw = 1;
+      rva_in_src.data = 0;
+      rva_in_src.data.set_slc(0, packed_indices);
+      rva_in_src.addr = (0x7u << 20) | (static_cast<uint32_t>(i) << 4);
       rva_in.Push(rva_in_src);
       wait();
     }
 
-    // Load Input
+    // Load Input (dense)
     rva_in_src.rw = 1;
     rva_in_src.data = input_vec.to_rawbits();
     rva_in_src.addr = 0x600000;
     cout << "    WRITE Input: " << hex << rva_in_src.data << " @ " << rva_in_src.addr << endl;
-    rva_in.Push(rva_in_src);
-    wait();
-
-    // Load Sparse Indices
-    rva_in_src.rw = 1;
-    rva_in_src.data = 0;
-    rva_in_src.data.set_slc(0, packed_indices);
-    rva_in_src.addr = (0x7u << 20) | (0u << 4);
-    cout << "    WRITE Indices: " << hex << rva_in_src.data << " @ " << rva_in_src.addr << endl;
     rva_in.Push(rva_in_src);
     wait();
 
@@ -212,9 +254,9 @@ SC_MODULE(Source) {
     rva_in.Push(rva_in_src);
     wait();
 
-    // ActUnit Instructions: INPE(0x30), TANH(0xB0), OUTGB(0x40)
+    // ActUnit Instructions: INPE(0x30), RELU(0xC0), OUTGB(0x40)
     rva_in_src.rw = 1;
-    rva_in_src.data = set_bytes<16>("00_00_00_00_00_00_00_00_00_00_00_00_00_40_B0_30");
+    rva_in_src.data = set_bytes<16>("00_00_00_00_00_00_00_00_00_00_00_00_00_40_C0_30");
     rva_in_src.addr = set_bytes<3>("80_00_20");
     cout << "    WRITE ActUnit Instructions: " << hex << rva_in_src.data << " @ " << rva_in_src.addr << endl;
     rva_in.Push(rva_in_src);

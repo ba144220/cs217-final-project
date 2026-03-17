@@ -86,7 +86,8 @@ public:
   NVUINT4 sparse_output_counter;
 
   // Saved input address for index lookup in RunMac
-  spec::PE::Input::Address current_input_addr;
+  // spec::PE::Input::Address current_input_addr;
+  spec::PE::Weight::Address current_weight_addr;
 
   // Indicate the Computation part is activated
   bool is_start;
@@ -194,7 +195,8 @@ public:
     state    = IDLE; // reset state
     is_start = 0;    // reset start signal
     sparse_output_counter = 0;
-    current_input_addr = 0;
+    // current_input_addr = 0;
+    current_weight_addr = 0;
     for (unsigned i = 0; i < spec::PE::kNumPEManagers; i++) {
       pe_manager[i].Reset(); // reset PE manager counters
     }
@@ -441,7 +443,7 @@ public:
         input_write_addrs[0] = addr;
         input_write_req_valid[0] = 1;
         input_write_data[0] = input_port_reg.data;
-        sparse_index_mem[addr] = input_port_reg.sparse_indices;
+        // sparse_index_mem[addr] = input_port_reg.sparse_indices;
       }
       break;
     }
@@ -462,11 +464,17 @@ public:
           weight_read_req_valid[i] = 1;
           weight_read_ready[i] = 1;
         }
-      
+
+      current_weight_addr = weight_base;
+
       // set input SRAM read and save address for index lookup in RunMac
-      current_input_addr = pe_manager[m_index].GetInputAddr(pe_config.InputIndex());
+      // current_input_addr = pe_manager[m_index].GetInputAddr(pe_config.InputIndex());
+      // input_read_ready[0] = 1;
+      // input_read_addrs[0] = current_input_addr;
+      // input_read_req_valid[0] = 1;
+
       input_read_ready[0] = 1;
-      input_read_addrs[0] = current_input_addr;
+      input_read_addrs[0] = pe_manager[m_index].GetInputAddr(pe_config.InputIndex());
       input_read_req_valid[0] = 1;
 
       break;
@@ -534,7 +542,7 @@ public:
       // Extract sparse indices from the register file
 #pragma hls_unroll yes
       for (int i = 0; i < spec::kNumVectorLanes; i++) {
-        NVUINTW(kSparseIndexPackedWidth) packed = sparse_index_mem[current_input_addr + i];
+        NVUINTW(kSparseIndexPackedWidth) packed = sparse_index_mem[current_weight_addr + i];
         for (int j = 0; j < spec::kVectorSize; j++)
         {
           dp_index[i][j] = nvhls::get_slc<spec::kSparseIndexWidth>(packed, j * spec::kSparseIndexWidth);
