@@ -457,6 +457,12 @@ public:
       // set weight SRAM read
       spec::PE::Weight::Address weight_base;      
         weight_base = pe_manager[m_index].GetWeightAddr(pe_config.InputIndex(), pe_config.OutputIndex(), 0);
+
+        // DEBUG PRINTOUT 1: Track the base address
+        // std::cout << "@" << sc_time_stamp() << " [FSM MAC] Weight Base Addr: " << weight_base 
+        // << " (InputIdx: " << pe_config.InputIndex() 
+        // << ", OutputIdx: " << pe_config.OutputIndex() << ")" << std::endl;
+
 #pragma hls_unroll yes
         for (int i = 0; i < spec::kNumVectorLanes; i++)
         {
@@ -530,19 +536,37 @@ public:
       spec::VectorType dp_in1;
       spec::SparseIndexType dp_index[spec::kNumVectorLanes][spec::kVectorSize];
       spec::AccumScalarType dp_out[spec::kNumVectorLanes][spec::kSparseM];
+
+      // for (int i = 0; i < spec::kNumVectorLanes; i++) {
+      //   for (int s = 0; s < spec::kSparseM; s++) {
+      //     std::cout << "@" << sc_time_stamp() << " [AccumLog] Before: " << accum_slots[i][s] << std::endl;
+      //   }
+      // }
       
 #pragma hls_unroll yes
       for (int i = 0; i < spec::kNumVectorLanes; i++)
       {
         dp_in0[i] = weight_port_read_out[i];
+        // std::cout << "@" << sc_time_stamp() << " [RunMac] Weight i Data: " 
+        // << weight_port_read_out[i] << " Input Data: " << input_port_read_out[0] << std::endl;
       }
       
       dp_in1 = input_port_read_out[0];
+
+
 
       // Extract sparse indices from the register file
 #pragma hls_unroll yes
       for (int i = 0; i < spec::kNumVectorLanes; i++) {
         NVUINTW(kSparseIndexPackedWidth) packed = sparse_index_mem[current_weight_addr + i];
+
+
+        // { // Printing Lane 0 to avoid flooding the log
+        //     std::cout << "@" << sc_time_stamp() << " [RunMac] Index Lookup Addr: " << current_weight_addr + i
+        //               << " | Data: " << std::hex << packed << std::dec << std::endl;
+        // }
+
+
         for (int j = 0; j < spec::kVectorSize; j++)
         {
           dp_index[i][j] = nvhls::get_slc<spec::kSparseIndexWidth>(packed, j * spec::kSparseIndexWidth);
@@ -561,6 +585,12 @@ public:
           accum_slots[i][s] += dp_out[i][s];
         }
       }
+
+      // for (int i = 0; i < spec::kNumVectorLanes; i++) {
+      //   for (int s = 0; s < spec::kSparseM; s++) {
+      //     std::cout << "@" << sc_time_stamp() << " [AccumLog] After: " << accum_slots[i][s] << std::endl;
+      //   }
+      // }
     }
   }
 
@@ -573,6 +603,13 @@ public:
       NVUINT4 n = pe_config.sparse_n;
       NVUINT4 base_slot = sparse_output_counter * n;
 
+
+      // Check the boundaries defining the combination
+      std::cout << "@" << sc_time_stamp() << " [RunScale] n (sparse_n): " << n 
+      << " | counter: " << sparse_output_counter 
+      << " | base_slot: " << base_slot << std::endl;
+
+
 #pragma hls_unroll yes
       for (int i = 0; i < spec::kNumVectorLanes; i++)
       {
@@ -584,6 +621,7 @@ public:
           if (s >= base_slot && s < (base_slot + n))
             combined += accum_slots[i][s];
         }
+        // std::cout << "@" << sc_time_stamp() << " [RunScale] Combined: " << combined << std::endl;
 
         spec::AccumScalarType scaled = (combined * scale) >> right_shift;
 

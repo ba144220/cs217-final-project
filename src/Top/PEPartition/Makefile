@@ -32,7 +32,7 @@ sim_test: $(wildcard *.h) $(wildcard *.cpp)
 SPARSE_FLAGS = -DCSV_FILE=\"./axi_commands_sparse_test.csv\" -DEXPECTED_OUTPUTS=7 -DEXPECTED_DONES=3
 
 sim_test_sparse: $(wildcard *.h) $(wildcard *.cpp)
-	$(CC) -o sim_test_sparse $(CFLAGS) $(SPARSE_FLAGS) $(USER_FLAGS) $(wildcard *.cpp) $(BOOSTLIBS) $(LIBS) > $(LOGFILE) 2>&1
+	$(CC) -o sim_test_sparse $(CFLAGS) $(DEBUG_FLAG) $(SPARSE_FLAGS) $(USER_FLAGS) $(wildcard *.cpp) $(BOOSTLIBS) $(LIBS) > $(LOGFILE) 2>&1
 
 run_sparse: sim_test_sparse
 	./sim_test_sparse

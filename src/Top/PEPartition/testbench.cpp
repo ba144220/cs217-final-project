@@ -351,7 +351,7 @@ SC_MODULE(Dest) {
     while (1) {
       spec::StreamType output_port_dest;
       if (output_port.PopNB(output_port_dest)) {
-        cout << sc_time_stamp() << " Dest: Received output vector " << captured_outputs.size() << endl;
+        // cout << sc_time_stamp() << " Dest: Received output vector " << captured_outputs.size() << endl;
         captured_outputs.push_back(output_port_dest);
       }
       wait();
