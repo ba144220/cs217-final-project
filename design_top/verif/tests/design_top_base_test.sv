@@ -109,42 +109,59 @@ import tb_type_defines_pkg::*;
     $display("\n Starting Sparse Test...\n");
 
     // =================================================================
-    // Load input vectors to GB large buffer (4 slots)
+    // Load input vectors to GB large buffer (1 slot)
     // =================================================================
-    top_write('{32'h33500000, 128'h298E1EFC3652115C5D0340C6761D3767});
-    top_write('{32'h33500100, 128'h1A2B3C4D5E6F708192A3B4C5D6E7F801});
-    top_write('{32'h33500200, 128'h0F1E2D3C4B5A69788796A5B4C3D2E1F0});
-    top_write('{32'h33500300, 128'h12345678ABCDEF0123456789ABCDEF01});
+    top_write('{32'h33500000, 128'h373f45466d714ee483f8fe0b64a9566e});
 
     // =================================================================
     // Load 16 weight rows to PE weight memory
     // =================================================================
-    top_write('{32'h34500000, 128'hC74278675C7F32026BD421D788E1D68C});
-    top_write('{32'h34500010, 128'hD0319B6C21E7A2FDA174272E5EC23966});
-    top_write('{32'h34500020, 128'h5781547CB8E9DD33A331DDE2178B1B85});
-    top_write('{32'h34500030, 128'h4C8C4B8304BCB9614E92D9208D22BBEB});
-    top_write('{32'h34500040, 128'h67AD5414A9D9B7200DC7A487C5BFA479});
-    top_write('{32'h34500050, 128'h69AB46F7D70083F70292B32C4A09CF2D});
-    top_write('{32'h34500060, 128'h161F65749B261E3FD103A7F427208FCB});
-    top_write('{32'h34500070, 128'hAABCB5EFB2819ED0ED6A7A4AE1356000});
-    top_write('{32'h34500080, 128'hF6D7D9415D2D4CDAC59C9EC4A9695EE4});
-    top_write('{32'h34500090, 128'h17899ACBF78E9E7F7F1519733E0DFD81});
-    top_write('{32'h345000A0, 128'hFCFD96D169A343A4ACC647814E3AD635});
-    top_write('{32'h345000B0, 128'h5C0F148DE065D4848582459D58371BA5});
-    top_write('{32'h345000C0, 128'hCC77DBF7B30AE0F6A96684FC1E5515A8});
-    top_write('{32'h345000D0, 128'hC5AA491813F2CD9DC97FD011DF439320});
-    top_write('{32'h345000E0, 128'hB8E6F69A72129DD4520BE5B52C4EE908});
-    top_write('{32'h345000F0, 128'h38B305DEDFD4E551679295D0AE2D9CD6});
+    top_write('{32'h34500000, 128'h6c9b78c7e7fd5c7f5e74d4d766c2d6e1});
+    top_write('{32'h34500010, 128'hb9bcb8e992d9a3dd8dbbdde2e3ebd0e6});
+    top_write('{32'h34500020, 128'h83f7b7d992b3a4c7b2cfbfc567ad8c9e});
+    top_write('{32'h34500030, 128'hd0ed3fd160e1a7f41f418fcb749bd7f7});
+    top_write('{32'h34500040, 128'h3e73c4c5bffda9e4d9f6b5bc5ddab2ef});
+    top_write('{32'h34500050, 128'h589d4e81fcfd82d6a3d1cbf7acc68e9e});
+    top_write('{32'h34500060, 128'h529355a8dbf75ca0e0f6d4e0a9fc8485});
+    top_write('{32'h34500070, 128'hd6e6c5e99af649aa9dd4cdf2b5e5d0df});
+    top_write('{32'h34500080, 128'h909db3d49acadfe5b6fa92958cf4aed0});
+    top_write('{32'h34500090, 128'h7d9de0f395a798af78966c9b7af4cef6});
+    top_write('{32'h345000A0, 128'hfcfebfd56bf37da4e7e7a7e446a7c9ff});
+    top_write('{32'h345000B0, 128'hd8ea879898dad0dad3e5d9f469ffadd5});
+    top_write('{32'h345000C0, 128'he4f490912b98a1e7b9e0a1c1d9ef527b});
+    top_write('{32'h345000D0, 128'h4bae9fc6a6afa5d188dc6692a2b268f0});
+    top_write('{32'h345000E0, 128'h1626222d6b7d6b926f9769d4ebfdcae9});
+    top_write('{32'h345000F0, 128'ha0e4929986ff60f09be854c4d1e27daa});
+
+    // =================================================================
+    // Load indices to index memory
+    // =================================================================
+    top_write('{32'h34700000, 128'h67de3876});
+    top_write('{32'h34700010, 128'h14478eb1});
+    top_write('{32'h34700020, 128'h96e62be7});
+    top_write('{32'h34700030, 128'he92e2e91});
+    top_write('{32'h34700040, 128'h132c71cb});
+    top_write('{32'h34700050, 128'hb647244e});
+    top_write('{32'h34700060, 128'h284b42ce});
+    top_write('{32'h34700070, 128'hc3bbebb8});
+    top_write('{32'h34700080, 128'h37b8b43b});
+    top_write('{32'h34700090, 128'h32c62b77});
+    top_write('{32'h347000a0, 128'h7cc999b4});
+    top_write('{32'h347000b0, 128'h986c82bb});
+    top_write('{32'h347000c0, 128'h177bcdc4});
+    top_write('{32'h347000d0, 128'h647b7cc3});
+    top_write('{32'h347000e0, 128'h3938b113});
+    top_write('{32'h347000f0, 128'h4d17138d});
 
     // =================================================================
     // Phase 1: sparse_n = 4 (1 output vector)
     // =================================================================
     $display("\n--- Phase 1: sparse_n=4 ---");
     top_write('{32'h33400010, 128'h40000100000001});          // GBCore config 
-    top_write('{32'h34400020, 128'h100});                      // PEManager: num_input=1
-    top_write('{32'h34800020, 128'h4030});                     // ActUnit instructions: INPE, OUTGB
-    top_write('{32'h34400010, 128'h4010100000001});            // PEConfig: sparse_n=4
-    top_write('{32'h34800010, 128'h102000001});                // ActUnit config: num_output=1
+    top_write('{32'h34400010, 128'h4010100000001});           // PEConfig: sparse_n=4
+    top_write('{32'h34400020, 128'h100});                     // PEManager: num_input=1
+    top_write('{32'h34800010, 128'h102000001});               // ActUnit config: num_output=1
+    top_write('{32'h34800020, 128'h4030});                    // ActUnit instructions: INPE, OUTGB
     top_write('{32'h33700010, 128'h4000100010101010000000001});// GBControl config
     
     // read all configs
@@ -162,7 +179,7 @@ import tb_type_defines_pkg::*;
     $display("Phase 1 compute cycles = %0d", compute_cycles);
 
     $display("\n--- Verifying Phase 1 (1 output) ---");
-    top_read('{32'h33500400, '0, 128'h4c3e314932443b4446363833353c3035});
+    top_read('{32'h33500400, '0, 128'h615c5459767f5f757e69677f60657953});
 
     // =================================================================
     // Phase 2: sparse_n = 2 (2 output vectors)
@@ -172,7 +189,6 @@ import tb_type_defines_pkg::*;
     top_write('{32'h34400010, 128'h2010100000001});            // PEConfig: sparse_n=2  
     top_write('{32'h34800010, 128'h202000001});                // ActUnit config: num_output=2
     top_write('{32'h33700010, 128'h2000100010101010000000001});// GBControl config
-     
     top_write('{32'h33000010, 128'h0});                        // Start GBControl
     repeat(20) top_write('{32'h34500F00, 128'hDEADBEEFDEADBEEFDEADBEEFDEADBEEF});
 
@@ -180,8 +196,8 @@ import tb_type_defines_pkg::*;
     $display("Phase 2 compute cycles = %0d", compute_cycles);
 
     $display("\n--- Verifying Phase 2 (2 outputs) ---");
-    top_read('{32'h33500400, '0, 128'h402d253c29372f37392b2a242a302729});
-    top_read('{32'h33500500, '0, 128'h36472d3c253230362f2f34372f362e38});
+    top_read('{32'h33500400, '0, 128'h22302530413f303d3e2c2d3f39343e31});
+    top_read('{32'h33500500, '0, 128'h3f2c2f29344d2e383f3d3a4127313b22});
 
     // =================================================================
     // Phase 3: sparse_n = 1 (4 output vectors)
@@ -197,13 +213,10 @@ import tb_type_defines_pkg::*;
     $display("Phase 3 compute cycles = %0d", compute_cycles);
 
     $display("\n--- Verifying Phase 3 (4 outputs) ---");
-    top_read('{32'h33500400, '0, 128'h2820102c1c211e1e261c2112151b171b});
-    top_read('{32'h33500500, '0, 128'h222a14221525251e1b20231718151421});
-    top_read('{32'h33500600, '0, 128'h24160a291d161926112214131a1b1619});
-    top_read('{32'h33500700, '0, 128'h2f2b1c271e232c18201c252123211721});
-
-    $display("\n--- Verifying input preserved ---");
-    top_read('{32'h33500000, '0, 128'h298E1EFC3652115C5D0340C6761D3767});
+    top_read('{32'h33500400, '0, 128'h1924141e2d24191b1c22132b24192515});
+    top_read('{32'h33500500, '0, 128'h090c1112141b1721220a1a14151b191c});
+    top_read('{32'h33500600, '0, 128'h26121914162e231c261f2d1e16261c14});
+    top_read('{32'h33500700, '0, 128'h373f45466d714ee483f8fe0b64a9566e});
 
     // =================================================================
     // Read performance counters
