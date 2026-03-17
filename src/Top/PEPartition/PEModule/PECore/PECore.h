@@ -604,10 +604,10 @@ public:
       NVUINT4 base_slot = sparse_output_counter * n;
 
 
-      // Check the boundaries defining the combination
-      std::cout << "@" << sc_time_stamp() << " [RunScale] n (sparse_n): " << n 
-      << " | counter: " << sparse_output_counter 
-      << " | base_slot: " << base_slot << std::endl;
+      // // Check the boundaries defining the combination
+      // std::cout << "@" << sc_time_stamp() << " [RunScale] n (sparse_n): " << n 
+      // << " | counter: " << sparse_output_counter 
+      // << " | base_slot: " << base_slot << std::endl;
 
 
 #pragma hls_unroll yes
