@@ -566,7 +566,7 @@ public:
         //               << " | Data: " << std::hex << packed << std::dec << std::endl;
         // }
 
-
+#pragma hls_unroll yes
         for (int j = 0; j < spec::kVectorSize; j++)
         {
           dp_index[i][j] = nvhls::get_slc<spec::kSparseIndexWidth>(packed, j * spec::kSparseIndexWidth);
