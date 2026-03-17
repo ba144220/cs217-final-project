@@ -48,6 +48,14 @@ static const int S = M_SP / SPARSE_N;
 
 std::vector<spec::ActVectorType> golden_vectors;
 
+static std::string hex128(const NVUINTW(spec::VectorType::width)& x) {
+  uint64_t lo = (uint64_t)nvhls::get_slc<64>(x, 0);
+  uint64_t hi = (uint64_t)nvhls::get_slc<64>(x, 64);
+  std::ostringstream oss;
+  oss << std::hex << std::setfill('0') << std::setw(16) << hi << std::setw(16) << lo;
+  return oss.str();
+}
+
 struct PrunedElement {
   long long value;
   int       original_index;
@@ -198,6 +206,32 @@ SC_MODULE(Source) {
       spec::ActVectorType golden_v;
       Relu_ref(ActUnitInput, golden_v);
       golden_vectors.push_back(golden_v);
+    }
+
+    // ---- Dump PEPartition-compatible payload (weights/indices/input) ----
+    {
+      std::ofstream dump("pepartition_payload.csv");
+      dump << "# Paste into src/Top/PEPartition/axi_commands_sparse_test.csv\n";
+      dump << "# Weights (0x5), Indices (0x7), Input (0x6)\n";
+      // weights
+      for (int i = 0; i < L; i++) {
+        dump << "2,W,0x" << std::hex << std::setw(8) << std::setfill('0') << (0x500000u + i * 16u)
+             << ",0x" << hex128(dp_weight[i].to_rawbits()) << ",0\n";
+      }
+      // indices (32-bit packed) per lane at 0x700000 + i*16
+      for (int i = 0; i < L; i++) {
+        NVUINTW(V * spec::kSparseIndexWidth) packed_indices = 0;
+        for (int j = 0; j < V; j++)
+          packed_indices.set_slc(j * spec::kSparseIndexWidth, dp_index[i][j]);
+        uint32_t idx32 = (uint32_t)nvhls::get_slc<32>(packed_indices, 0);
+        dump << "2,W,0x" << std::hex << std::setw(8) << std::setfill('0') << (0x700000u + i * 16u)
+             << ",0x" << std::setw(8) << idx32 << ",0\n";
+      }
+      // input
+      dump << "2,W,0x" << std::hex << std::setw(8) << std::setfill('0') << 0x600000u
+           << ",0x" << hex128(input_vec.to_rawbits()) << ",0\n";
+      dump.close();
+      cout << "Wrote payload file pepartition_payload.csv (weights/indices/input)." << endl;
     }
 
     // ---- AXI writes to configure and load data ----

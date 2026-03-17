@@ -72,20 +72,15 @@ static const int V = spec::kVectorSize;
 static const int L = spec::kNumVectorLanes;
 static const int G = spec::kNumSparseGroups;
 
-// Parse 32 hex chars to 128-bit so that first CSV byte = lane 0 (LSB)
-// If string has != 32 hex chars: right-pad or take first 32 so we always use 128 bits
+// Parse 128-bit hex string into (hi, lo) as standard MSB-first hex.
+// This matches how ManagerFromFile / AXI writes interpret the CSV data field.
 static void parse_hex128(const std::string& s, uint64_t& hi, uint64_t& lo) {
   std::string t = s;
   if (t.size() >= 2 && t[0] == '0' && (t[1] == 'x' || t[1] == 'X')) t = t.substr(2);
-  if (t.size() > 32) t = t.substr(0, 32);  // 33+ chars: take first 32 (drop extra trailing digit)
-  while (t.size() < 32) t = t + "0";        // right-pad so first hex digits = first byte
-  uint8_t byte[16];
-  for (int b = 0; b < 16; b++)
-    byte[b] = (uint8_t)strtoul(t.substr(2*b, 2).c_str(), nullptr, 16);
-  lo = (uint64_t)byte[0] | ((uint64_t)byte[1] << 8) | ((uint64_t)byte[2] << 16) | ((uint64_t)byte[3] << 24)
-     | ((uint64_t)byte[4] << 32) | ((uint64_t)byte[5] << 40) | ((uint64_t)byte[6] << 48) | ((uint64_t)byte[7] << 56);
-  hi = (uint64_t)byte[8] | ((uint64_t)byte[9] << 8) | ((uint64_t)byte[10] << 16) | ((uint64_t)byte[11] << 24)
-     | ((uint64_t)byte[12] << 32) | ((uint64_t)byte[13] << 40) | ((uint64_t)byte[14] << 48) | ((uint64_t)byte[15] << 56);
+  if (t.size() > 32) t = t.substr(t.size() - 32, 32);  // keep LS 128 bits if oversized
+  while (t.size() < 32) t = "0" + t;                   // left-pad to 128b
+  hi = (uint64_t)strtoull(t.substr(0, 16).c_str(), nullptr, 16);
+  lo = (uint64_t)strtoull(t.substr(16, 16).c_str(), nullptr, 16);
 }
 
 static spec::ScalarType get_elem(const NVUINTW(spec::VectorType::width)& packed, int j) {
@@ -389,10 +384,10 @@ SC_MODULE(Dest) {
           cout << "--- Output vector " << v << " ---" << endl;
           bool passed = true;
           for (int i = 0; i < spec::kNumVectorLanes; i++) {
-            // DUT outputs 8-bit 4-frac (ActUnit 16→8 truncation). Compare in 8-bit space.
+            // DUT outputs 8-bit 4-frac (ActUnit 16→8 conversion). Compare in 8-bit space.
             float dut_float = fixed2float<spec::kIntWordWidth, spec::Act::kActOutNumFrac>((NVINTW(spec::kIntWordWidth))captured_outputs[v].data[i]);
-            int g16 = (int)golden_vectors[v][i];  // already ReLU'd >= 0
-            float golden_float = (float)((g16 >> 8) & 0xFF) / 16.0f;  // same as DUT 8-bit scale
+            int g16 = (int)golden_vectors[v][i];  // integer ReLU'd >= 0
+            float golden_float = (float)((g16 >> 8) & 0xFF) / 16.0f;
             double diff = std::abs(dut_float - golden_float);
             double pct = (std::abs(golden_float) > 1e-6) ? diff * 100.0 / std::abs(golden_float) : 0.0;
             cout << "  lane[" << i << "] DUT=" << dut_float << " Golden=" << golden_float
