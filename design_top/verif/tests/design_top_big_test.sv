@@ -3,7 +3,7 @@
 
 bit test_failed = 0;
 
-module design_top_base_test();
+module design_top_big_test();
 import tb_type_defines_pkg::*;
 
   typedef struct {

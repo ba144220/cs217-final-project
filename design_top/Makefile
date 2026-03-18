@@ -9,11 +9,15 @@ hw_sim:
 
 hw_sim_big:
 	mkdir -p $(LOGS_DIR)
-	cd $(CL_DIR)/verif/scripts && make ${CL_DESIGN_NAME}_big_test | tee $(LOGS_DIR)/f2_hw_sim.log.txt
+	cd $(CL_DIR)/verif/scripts && make ${CL_DESIGN_NAME}_big_test | tee $(LOGS_DIR)/f2_hw_big_sim.log.txt
 
 fpga_build:
 	cd $(CL_DIR)/design/ && sed -i '\|// synopsys translate|d' concat_$(DESIGN_NAME).v 
 	cd $(CL_DIR)/build/scripts && ./aws_build_dcp_from_cl.py -c $(CL_DESIGN_NAME)
+
+fpga_util:
+	cd $(CL_DIR)/design/ && sed -i '\|// synopsys translate|d' concat_$(DESIGN_NAME).v 
+	cd $(CL_DIR)/build/scripts && ./aws_build_dcp_from_cl.py -c $(CL_DESIGN_NAME) -f SynthCL
 
 generate_afi:
 	set -e; . ./setup.sh; \
