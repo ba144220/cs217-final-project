@@ -21,5 +21,5 @@ design_top_base_test: TEST=design_top_base_test
 design_top_base_test: all
 
 # Add additional tests here that are located in the $CL_DIR/verif/tests directory
-# module_name_of_new_test: TEST=module_name_of_new_test
-# module_name_of_new_test: all
+design_top_big_test: TEST=design_top_big_test
+design_top_big_test: all

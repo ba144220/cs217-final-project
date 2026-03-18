@@ -1711,7 +1711,7 @@ cd /home/ubuntu/CS217/cs-217-project/design_top/verif/sim/xsim/design_top_base_t
   **** SW Build 5076996 on Wed May 22 18:36:09 MDT 2024
   **** IP Build 5075265 on Wed May 22 21:45:21 MDT 2024
   **** SharedData Build 5076995 on Wed May 22 18:29:18 MDT 2024
-  **** Start of session at: Mon Mar  9 01:25:55 2026
+  **** Start of session at: Wed Mar 18 07:39:29 2026
     ** Copyright 1986-2022 Xilinx, Inc. All Rights Reserved.
     ** Copyright 2022-2024 Advanced Micro Devices, Inc. All Rights Reserved.
 source xsim.dir/tb/xsim_script.tcl
@@ -2186,8 +2186,8 @@ Read value matches the expected = 0x298e1efc3652115c5d0340c6761d3767 at 0x335000
 Interrupt cycles       = 30
 ---- TEST PASSED ----
 $finish called at time : 175750 ns : File "/home/ubuntu/CS217/cs-217-project/design_top/verif/tests/design_top_base_test.sv" Line 226
-run: Time (s): cpu = 00:00:00.01 ; elapsed = 00:00:15 . Memory (MB): peak = 1441.961 ; gain = 0.000 ; free physical = 249679 ; free virtual = 264262
+run: Time (s): cpu = 00:00:00.04 ; elapsed = 00:00:15 . Memory (MB): peak = 1387.188 ; gain = 0.000 ; free physical = 251524 ; free virtual = 265098
 ## quit
-INFO: xsimkernel Simulation Memory Usage: 200436 KB (Peak: 233972 KB), Simulation CPU Usage: 15400 ms
-INFO: [Common 17-206] Exiting xsim at Mon Mar  9 01:26:13 2026...
+INFO: xsimkernel Simulation Memory Usage: 200432 KB (Peak: 233968 KB), Simulation CPU Usage: 15240 ms
+INFO: [Common 17-206] Exiting xsim at Wed Mar 18 07:39:47 2026...
 make[1]: Leaving directory '/home/ubuntu/CS217/cs-217-project/design_top/verif/scripts'
