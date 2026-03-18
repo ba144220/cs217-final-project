@@ -477,7 +477,7 @@ import tb_type_defines_pkg::*;
     $display("\n--- Phase 3: sparse_n=1 ---");
     top_write('{32'h34400010, 128'h1010100000001});            // PEConfig: sparse_n=1
     top_write('{32'h34800010, 128'h402000001});                // ActUnit config: num_output=4
-    top_write('{32'h33700010, 128'h1000100011001010000000001});// GBControl config
+    top_write('{32'h33700010, 128'h1000100010110010000000001});// GBControl config
     top_write('{32'h33000010, 128'h0});                        // Start GBControl
     repeat(150) top_write('{32'h33500FF0, 128'hDEADBEEFDEADBEEFDEADBEEFDEADBEEF});
 
