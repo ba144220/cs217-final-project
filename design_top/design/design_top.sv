@@ -449,6 +449,8 @@ module design_top
         else begin
           if (axil_araddr_m == ADDR_TOP_INTERRUPT) begin
             axil_rdata_m <= interrupt_cycles;
+          end else if (axil_araddr_m == ADDR_TOP_COMPUTE) begin
+            axil_rdata_m <= compute_cycles;
           end else begin
             axil_rdata_m <= 32'hDEADBEEF;
           end
