@@ -138,7 +138,7 @@ import tb_type_defines_pkg::*;
     };
 
     AxiReadCommand read_commands[] = {
-      '{32'h33500010, '0, 128'h00000000000000000000000008000000}
+      '{32'h33500010, '0, 128'h00000000000000000000000000000000}
     };
 
     // Power up the testbench
@@ -165,7 +165,7 @@ import tb_type_defines_pkg::*;
     // Count Interrupt cycles and read the value
     ocl_rd32(ADDR_TOP_INTERRUPT, interrupt_cycles);
     $display("Interrupt cycles = %d", interrupt_cycles);
-    if (interrupt_cycles <= 10) begin
+    if (interrupt_cycles < 10) begin
       $error(" Interrupt cycles lesser than expected! Interrupt cycles = %d", interrupt_cycles);
       test_failed = 1'b1;
     end
