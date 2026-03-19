@@ -121,6 +121,41 @@ module design_top
           );
 
 
+  // Detect the start command by matching its address on the AXI write channel
+  // Note that a write to 32'33000010 signifies a PE start whereas a write to 
+  // 32'33000010 is a NMP start. We care about the former.
+  logic start_detected;
+  assign start_detected = if_axi_wr_aw_vld && if_axi_wr_aw_rdy &&
+                        (if_axi_wr_aw_dat == {8'b0, 32'h33000010, 10'b0});
+  
+  // Compute counter: counts from the start command's write-response to interrupt
+  logic [31:0] compute_cycles;
+  logic start_pending;
+  logic compute_counting;
+
+  always_ff @(posedge clk_main_a0 or negedge rst_main_n) begin
+    if (!rst_main_n) begin
+      compute_cycles   <= 32'd0;
+      start_pending    <= 1'b0;
+      compute_counting <= 1'b0;
+    end else begin
+      if (start_detected)
+        start_pending <= 1'b1;
+
+      if (start_pending && if_axi_wr_b_vld && if_axi_wr_b_rdy) begin
+        start_pending    <= 1'b0;
+        compute_counting <= 1'b1;
+        compute_cycles   <= 32'd0;
+      end
+
+      if (interrupt)
+        compute_counting <= 1'b0;
+
+      if (compute_counting && !interrupt)
+        compute_cycles <= compute_cycles + 32'd1;
+    end
+  end
+
   //=============================================================================
   // GLOBALS
   //=============================================================================

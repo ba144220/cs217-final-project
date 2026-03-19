@@ -124,6 +124,7 @@ print "Connecting debug network"
 
 #---- End of section replaced by User ----
 
+report_utilization -hierarchical -file ${reports_dir}/${CL}.${TAG}.post_synth_utilization.rpt
 
 # Common footer
 source ${HDK_SHELL_DIR}/build/scripts/synth_cl_footer.tcl
