@@ -98,6 +98,7 @@ import tb_type_defines_pkg::*;
   // =========================================================================
   initial begin
     logic [31:0] interrupt_cycles;
+    logic [31:0] compute_cycles;
     // --- Command Arrays ---
     AxiWriteCommand write_commands[] = {
       '{32'h33500000, 128'h00000000000000000000000000000000},
