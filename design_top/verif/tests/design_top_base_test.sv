@@ -137,7 +137,7 @@ import tb_type_defines_pkg::*;
     };
 
     AxiReadCommand read_commands[] = {
-      '{32'h33500010, '0, 128'h00000000000000000000000008000000},
+      '{32'h33500010, '0, 128'h00000000000000000000000008000000}
     };
 
     // Power up the testbench
