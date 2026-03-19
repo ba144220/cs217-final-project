@@ -433,6 +433,9 @@ import tb_type_defines_pkg::*;
       top_write(write_commands[i]);
     end
 
+    ocl_rd32(ADDR_TOP_COMPUTE, compute_cycles); 
+    $display("Compute cycles = %0d", compute_cycles);
+
     foreach (read_commands[i]) begin
       top_read(read_commands[i]);
     end
